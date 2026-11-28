@@ -73,12 +73,12 @@
           <select id="camera-select"></select>
         </label>
         <p class="hint" id="camera-hint">Point the camera straight down at the paper or whiteboard. Even light, no lamp right above.</p>
-        <div class="row orient" role="group" aria-label="Camera orientation">
+        <div class="row orient" id="orient-row" role="group" aria-label="Camera orientation">
           <button id="btn-rotate" class="secondary" title="Rotate 90°">⟳ Rotate</button>
           <button id="btn-fliph" class="secondary" aria-pressed="false" title="Mirror left–right">⇋ Flip</button>
           <button id="btn-flipv" class="secondary" aria-pressed="false" title="Flip upside down">⇵ Flip</button>
         </div>
-        <p class="hint small">Make the preview match what you see when you look at the paper.</p>
+        <p class="hint small" id="orient-hint">Make the preview match what you see when you look at the paper.</p>
         <div class="row">
           <button id="btn-lock" class="secondary">Lock colours</button>
           <button id="btn-freeze" class="secondary" aria-pressed="false" hidden title="Hold the picture still while you set the corners">📸 Hold picture</button>

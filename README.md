@@ -66,10 +66,10 @@ Thick markers work best; pencil is ignored on purpose.
 The game is projected onto the whiteboard, right on top of the drawing: the ink is the level, and the character runs along it.
 
 1. Connect the projector and point it at the whiteboard. Extended or mirrored display both work.
-2. Mount the webcam so it sees the whole projected picture (it doesn't have to be straight above).
-3. Choose **Projector mode** and allow the camera. Set **Rotate** and **Flip** as in screen mode.
-4. Press **📽️ Open projector window**. Drag the new window onto the projector screen and click it to fill the screen (**F** toggles full screen; double-click to leave).
-5. Press **🎯 Line up**. The projector shows nine dots, one at a time, for about ten seconds. Keep the camera still and stand clear. The camera finds each dot and works out exactly where the projected picture lands, so no corner marks are needed.
+2. Mount the webcam so it sees the whole projected picture. Any angle or way round is fine: there's no Rotate or Flip to set in this mode.
+3. Choose **Projector mode** and allow the camera.
+4. Press **📽️ Open projector window**. With an extended display, Chrome and Edge ask once for permission to place windows, then put it straight onto the projector screen (the first time, you may need to press the button again after allowing). Otherwise, drag it there. Click the projector window to make it full screen (**F** toggles; double-click to leave).
+5. Press **🎯 Line up** and stand clear. The projector flashes a grid of nine dots, then two of them, and the camera works out exactly where the projected picture lands and which way round the camera is. It takes a second or two. If something gets in the way (a reflection, someone walking past), it carefully redoes it one dot at a time, which takes about ten seconds. No corner marks are needed.
 6. Press **Start**. While building, the projector shows only the edges of the play area (so it doesn't confuse the camera). Press Play and the character, coins and goal glow are projected onto the board.
 
 The main screen works as usual for the teacher: the camera view, Fix colours, Save level. Keys pressed with either window in front play the game.

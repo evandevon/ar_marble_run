@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-11-28.1';
+const VERSION = '2026-11-29.1';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -403,8 +403,11 @@ function orderCorners(pts) {
   return [...sorted.slice(tl), ...sorted.slice(0, tl)];
 }
 
-function setCorners(pts) {
-  app.corners = pts.length === 4 ? orderCorners(pts) : pts;
+// keepOrder: the points are already top-left, top-right, bottom-right,
+// bottom-left of the level (projector line-up, which also knows when the camera
+// is mirrored or turned), so don't sort them by where they are in the picture.
+function setCorners(pts, keepOrder = false) {
+  app.corners = pts.length === 4 && !keepOrder ? orderCorners(pts) : pts;
   $('corner-count').textContent = `${app.corners.length} of 4 corners`;
   $('btn-play').disabled = app.corners.length !== 4;
 }
@@ -454,7 +457,7 @@ function setupPoint(e) {
   };
 }
 setupCanvas.addEventListener('pointerdown', (e) => {
-  if (!app.source) return;
+  if (!app.source || app.projMode) return;   // projector mode: Line up sets the corners
   const p = setupPoint(e);
   const hit = app.corners.findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) < 22 * p.scale);
   if (hit >= 0) {
@@ -1255,8 +1258,11 @@ function setProjMode(on) {
   app.projMode = on;
   $('step-projector').hidden = !on;
   $('step-corners').hidden = on;
+  // Lining up works out which way round the camera is, so these aren't needed.
+  $('orient-row').hidden = on;
+  $('orient-hint').hidden = on;
   $('camera-hint').textContent = on
-    ? 'Point the camera at the whiteboard so it sees the whole projected picture. A slight angle is fine.'
+    ? 'Point the camera at the whiteboard so it sees the whole projected picture. Any angle or way round is fine.'
     : 'Point the camera straight down at the paper or whiteboard. Even light, no lamp right above.';
   $('setup-canvas').setAttribute('aria-label', on
     ? 'Camera preview. The blue outline shows the part of the board the game uses.'
@@ -1302,8 +1308,12 @@ $('btn-projector').addEventListener('click', async () => {
   updateProjectorUI();
 });
 
-$('btn-proj-open').addEventListener('click', () => {
-  if (!projector.openWindow()) projStatus('The browser blocked the projector window. Allow pop-ups for this site, then try again.', 'warn');
+$('btn-proj-open').addEventListener('click', async () => {
+  const r = await projector.openWindow();
+  if (r.ok) return;
+  projStatus(r.retry
+    ? 'Thanks. Now press Open projector window once more.'
+    : 'The browser blocked the projector window. Allow pop-ups for this site, then try again.', 'warn');
 });
 
 $('btn-proj-lineup').addEventListener('click', async () => {
@@ -1316,7 +1326,7 @@ $('btn-proj-lineup').addEventListener('click', async () => {
   app.lining = false;
   lastProjSig = '';
   if (res.ok) {
-    setCorners(res.corners);
+    setCorners(res.corners, true);
     useCorners();
   }
   updateProjectorUI();
