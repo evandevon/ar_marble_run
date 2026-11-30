@@ -7,7 +7,8 @@
 // to different lighting and whatever markers a class has.
 //
 // Pipeline: average-downsample -> normalise against local paper colour ->
-//           classify each pixel -> clean up fringes -> join gaps ->
+//           classify each pixel -> skip erased areas and marks that were
+//           already on the clean board -> clean up fringes -> join gaps ->
 //           connected components -> outlines, blobs and a mask per colour.
 
 export const DEFAULT_VISION = {
@@ -18,6 +19,9 @@ export const DEFAULT_VISION = {
   margin: 4,          // ignore a thin border around the paper edge
   scale: 2,           // detection runs at 1/scale of the world resolution
   samples: [],        // colour fixes from the teacher: [{ type: colour, r, g, b }] (type may be 'ignore')
+  erase: null,        // Uint8Array (detection size): areas the teacher rubbed out with the eraser
+  ref: null,          // { w, h, norm } from detectLevel on the clean board: marks already there are ignored
+  refTolerance: 70,   // how different (sum of R, G, B) a mark must look from the clean board to count
 };
 
 export const COLOURS = ['black', 'blue', 'red', 'green', 'orange'];
@@ -313,6 +317,10 @@ export function detectLevel(img, opts = {}) {
   const norm = new Uint8Array(n * 3);   // kept so the teacher can fix colours by clicking
   const lut = getLUT(o);
   const m = o.margin;
+  const erase = o.erase && o.erase.length === n ? o.erase : null;
+  const ref = o.ref && o.ref.w === w && o.ref.h === h ? o.ref.norm : null;
+  const tol = o.refTolerance;
+  const skipped = new Uint8Array(n);   // ink-like pixels left out (erased, or already on the clean board)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
@@ -325,6 +333,17 @@ export function detectLevel(img, opts = {}) {
       if (x < m || y < m || x >= w - m || y >= h - m) continue;
       const code = lut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)];
       if (!code) continue;
+      if (erase && erase[i]) { skipped[i] = 1; continue; }
+      if (ref && x > 0 && y > 0 && x < w - 1 && y < h - 1) {
+        // Looks like the clean board here (or a pixel next door, in case the
+        // camera shifted slightly): an old mark, not new drawing.
+        let same = false;
+        for (let dy = -1; dy <= 1 && !same; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const j = (i + dy * w + dx) * 3;
+          if (Math.abs(r - ref[j]) + Math.abs(g - ref[j + 1]) + Math.abs(b - ref[j + 2]) < tol) { same = true; break; }
+        }
+        if (same) { skipped[i] = 1; continue; }
+      }
       raw[CODE_TYPE[code]][i] = 1;
       if (code > 1) anyColour[i] = 1;
     }
@@ -354,5 +373,5 @@ export function detectLevel(img, opts = {}) {
     blobs[t] = res.blobs.map((b) => ({ x: b.cx, y: b.cy, area: b.area, points: b.points }));
     for (const b of res.blobs) outlines.push({ type: t, points: b.points });
   }
-  return { w, h, scale: s, masks, outlines, blobs, counts, norm };
+  return { w, h, scale: s, masks, outlines, blobs, counts, norm, skipped, paper };
 }

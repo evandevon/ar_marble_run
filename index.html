@@ -168,6 +168,36 @@
         </div>
       </div>
 
+      <div class="fix-panel clean-panel" id="clean-panel" hidden>
+        <p><b>Clean up.</b> Get rid of things that aren't part of the level.</p>
+        <div class="clean-sec">
+          <p class="small"><b>Old marks on the board</b> (smudges, stains, ghosting)</p>
+          <div class="row">
+            <button id="btn-clean-snap" class="secondary" title="Remember the board as it is now; only new drawing will count">📷 Board is clean now</button>
+            <button id="btn-clean-unsnap" class="secondary" hidden>Stop</button>
+          </div>
+          <p class="hint small" id="clean-snap-status">Press while the board has no drawing on it (old smudges are fine). After that, only new drawing counts.</p>
+        </div>
+        <div class="clean-sec">
+          <p class="small"><b>Eraser</b>: drag over anything picked up by mistake.</p>
+          <div class="row" role="group" aria-label="Eraser size">
+            <button class="secondary seg" data-brush="10" aria-pressed="false">Small</button>
+            <button class="secondary seg" data-brush="22" aria-pressed="true">Medium</button>
+            <button class="secondary seg" data-brush="45" aria-pressed="false">Large</button>
+          </div>
+          <div class="row">
+            <button id="btn-erase-undo" class="secondary" disabled>↶ Undo</button>
+            <button id="btn-erase-clear" class="secondary" disabled>Clear eraser</button>
+          </div>
+        </div>
+        <div class="clean-sec">
+          <label class="slider small" title="Marks smaller than this are ignored">Ignore specks smaller than
+            <input type="range" id="min-area" min="6" max="160" step="2" value="18">
+          </label>
+        </div>
+        <div class="row end"><button id="btn-clean-done" class="primary">Done</button></div>
+      </div>
+
       <div class="fix-menu" id="fix-menu" role="menu" hidden>
         <p class="fix-menu-title" id="fix-menu-title">This should be…</p>
         <div id="fix-items"></div>
@@ -209,6 +239,7 @@
       <button id="btn-save" class="secondary" title="Save this level to Class levels">💾 Save</button>
       <button id="btn-levels" class="secondary" title="Class levels">📚<span class="lbl"> Class levels</span></button>
       <button id="btn-fix" class="secondary" aria-pressed="false" title="Click mistakes to correct colours">🎨 Fix colours</button>
+      <button id="btn-clean" class="secondary" aria-pressed="false" title="Ignore old smudges, erase mistakes (E)">🧽 Clean up</button>
       <details class="tune">
         <summary>Tune</summary>
         <div class="tune-panel">

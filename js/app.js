@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-12-01.1';
+const VERSION = '2026-12-01.2';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -69,6 +69,7 @@ function loadSettings() {
     // Older versions stored fixes by platformer meaning (e.g. 'solid'); convert them to colours.
     if (Array.isArray(st.samples)) app.vision.samples = st.samples.map((x) => ({ ...x, type: LEGACY_TYPES[x.type] || x.type }));
     if (st.colourMatch) app.vision.colourMatch = st.colourMatch;
+    if (st.minArea) app.vision.minArea = st.minArea;
     if (st.gameSettings && typeof st.gameSettings === 'object') app.gameSettings = st.gameSettings;
     else if (st.lives) app.gameSettings = { platformer: { lives: String(st.lives) } };
     if (['auto', 'on', 'off'].includes(st.touchMode)) app.touchMode = st.touchMode;
@@ -78,7 +79,7 @@ function loadSettings() {
 function saveSettings() {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
-      orient: app.orient, samples: app.vision.samples, colourMatch: app.vision.colourMatch,
+      orient: app.orient, samples: app.vision.samples, colourMatch: app.vision.colourMatch, minArea: app.vision.minArea,
       gameSettings: app.gameSettings, touchMode: app.touchMode, zoom: app.zoom,
     }));
   } catch { /* storage unavailable */ }
@@ -552,7 +553,8 @@ function scan(force = false) {
   const frame = app.source.capture();
   warpImage(frame, app.H, WORLD_W, WORLD_H, app.paperImg);
   app.paperCtx.putImageData(app.paperImg, 0, 0);
-  app.det = detectLevel(app.paperImg, app.vision);
+  checkCleanupOwner();
+  app.det = detectLevel(app.paperImg, { ...app.vision, erase: app.cleanup.mask, ref: app.cleanup.ref });
   buildCleanImage(app.det, app.cleanCanvas, usedColours());
   for (const c of usedColours()) { const el = $('n-' + c); if (el) el.textContent = app.det.counts[c]; }
 }
@@ -572,7 +574,7 @@ function setMode(mode) {
   input.clear();
   resizeGame();
   app.effects.clear();
-  if (play) setFixing(false);
+  if (play) { setFixing(false); setCleaning(false); }
   if (play) {
     app.sfx.ensure();
     scan(true);                       // one last look, then freeze the level
@@ -647,6 +649,7 @@ const MAX_SAMPLES = 150;
 
 function setFixing(on) {
   app.fixing = on;
+  if (on && app.cleaning) setCleaning(false);
   if (on && app.mode === 'play') setMode('build');
   $('btn-fix').setAttribute('aria-pressed', String(on));
   $('fix-panel').hidden = !on;
@@ -722,6 +725,183 @@ $('btn-fix-reset').addEventListener('click', () => {
   updateFixPanel();
   toast('Back to the standard marker colours');
 });
+
+// ---------------------------------------------------------------- clean up
+// Old smudges and stains, and anything else picked up by mistake:
+//   Board is clean now  remembers the board as it is; marks already there are
+//                       ignored, so only new drawing counts.
+//   Eraser              drag over a mistake to leave that area out.
+//   Specks              marks smaller than a set size are ignored.
+// Both belong to this camera view: they're dropped when the corners or the
+// picture source change. Saving a level paints them out of the saved picture.
+app.cleanup = { source: null, key: '', strokes: [], ref: null, refCount: 0, mask: null, brush: 22 };
+app.cleaning = false;
+
+function cleanupKey() { return JSON.stringify(app.corners.map((c) => [Math.round(c.x), Math.round(c.y)])); }
+function checkCleanupOwner() {
+  const cu = app.cleanup;
+  if (cu.source === app.source && cu.key === cleanupKey()) return;
+  const had = cu.strokes.length || cu.ref;
+  Object.assign(cu, { source: app.source, key: cleanupKey(), strokes: [], ref: null, refCount: 0, mask: null });
+  if (had) updateCleanPanel();
+}
+
+function setCleaning(on) {
+  app.cleaning = on;
+  if (on) {
+    if (app.mode === 'play') setMode('build');
+    if (app.fixing) setFixing(false);
+  }
+  $('btn-clean').setAttribute('aria-pressed', String(on));
+  $('clean-panel').hidden = !on;
+  gameCanvas.classList.toggle('erasing', on);
+  app.eraseStroke = null;
+  updateCleanPanel();
+}
+function updateCleanPanel() {
+  const cu = app.cleanup;
+  const live = app.source?.kind === 'webcam';
+  $('btn-clean-snap').disabled = !live;
+  $('btn-clean-unsnap').hidden = !cu.ref;
+  $('clean-snap-status').textContent = !live
+    ? 'Only for a live camera. For a saved level, use the eraser.'
+    : cu.ref
+      ? `Ignoring ${cu.refCount} old mark${cu.refCount === 1 ? '' : 's'} that were on the board. Press again whenever the board is clean.`
+      : 'Press while the board has no drawing on it (old smudges are fine). After that, only new drawing counts.';
+  $('btn-erase-undo').disabled = !cu.strokes.length;
+  $('btn-erase-clear').disabled = !cu.strokes.length;
+  $('min-area').value = String(app.vision.minArea);
+  document.querySelectorAll('#clean-panel [data-brush]').forEach((b) =>
+    b.setAttribute('aria-pressed', String(+b.dataset.brush === cu.brush)));
+}
+
+// The eraser strokes as a mask at the detector's resolution.
+function rebuildEraseMask() {
+  const cu = app.cleanup;
+  if (!cu.strokes.length) { cu.mask = null; return; }
+  const s = app.vision.scale;
+  const w = Math.floor(WORLD_W / s), h = Math.floor(WORLD_H / s);
+  const c = rebuildEraseMask.canvas || (rebuildEraseMask.canvas = document.createElement('canvas'));
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.scale(1 / s, 1 / s);
+  traceStrokes(ctx, cu.strokes, '#fff');
+  const d = ctx.getImageData(0, 0, w, h).data;
+  const mask = new Uint8Array(w * h);
+  for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] > 40 ? 1 : 0;
+  cu.mask = mask;
+}
+function traceStrokes(ctx, strokes, colour) {
+  ctx.strokeStyle = ctx.fillStyle = colour;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const st of strokes) {
+    ctx.lineWidth = st.r * 2;
+    ctx.beginPath();
+    ctx.arc(st.pts[0].x, st.pts[0].y, st.r, 0, Math.PI * 2);
+    ctx.fill();
+    if (st.pts.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(st.pts[0].x, st.pts[0].y);
+      for (const p of st.pts) ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    }
+  }
+}
+// Erased areas, shown over the level while building.
+function drawErased(ctx) {
+  const strokes = app.eraseStroke ? [...app.cleanup.strokes, app.eraseStroke] : app.cleanup.strokes;
+  if (!strokes.length) return;
+  ctx.save();
+  ctx.globalAlpha = app.cleaning ? 0.45 : 0.2;
+  traceStrokes(ctx, strokes, '#9aa4b8');
+  ctx.restore();
+}
+
+function worldPoint(e) {
+  const r = gameCanvas.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) / r.width) * WORLD_W, y: ((e.clientY - r.top) / r.height) * WORLD_H };
+}
+function startErase(e) {
+  e.preventDefault();
+  try { gameCanvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  app.eraseStroke = { r: app.cleanup.brush, pts: [worldPoint(e)], id: e.pointerId };
+}
+$('game-canvas').addEventListener('pointermove', (e) => {
+  const st = app.eraseStroke;
+  if (!st || e.pointerId !== st.id) return;
+  const p = worldPoint(e), q = st.pts[st.pts.length - 1];
+  if (Math.hypot(p.x - q.x, p.y - q.y) >= 3) st.pts.push(p);
+});
+const endErase = (e) => {
+  const st = app.eraseStroke;
+  if (!st || e.pointerId !== st.id) return;
+  app.eraseStroke = null;
+  checkCleanupOwner();
+  app.cleanup.strokes.push({ r: st.r, pts: st.pts });
+  rebuildEraseMask();
+  scan(true);
+  updateCleanPanel();
+};
+$('game-canvas').addEventListener('pointerup', endErase);
+$('game-canvas').addEventListener('pointercancel', endErase);
+
+$('btn-clean').addEventListener('click', blurAfter(() => setCleaning(!app.cleaning)));
+$('btn-clean-done').addEventListener('click', () => setCleaning(false));
+document.querySelectorAll('#clean-panel [data-brush]').forEach((b) => b.addEventListener('click', () => {
+  app.cleanup.brush = +b.dataset.brush;
+  updateCleanPanel();
+}));
+$('btn-erase-undo').addEventListener('click', () => {
+  app.cleanup.strokes.pop();
+  rebuildEraseMask();
+  scan(true);
+  updateCleanPanel();
+});
+$('btn-erase-clear').addEventListener('click', () => {
+  app.cleanup.strokes = [];
+  rebuildEraseMask();
+  scan(true);
+  updateCleanPanel();
+  toast('Eraser cleared');
+});
+$('btn-clean-snap').addEventListener('click', () => {
+  if (app.source?.kind !== 'webcam') return;
+  checkCleanupOwner();
+  const cu = app.cleanup;
+  cu.ref = null;
+  scan(true);                       // a fresh look without the old reference
+  const det = app.det;
+  cu.ref = { w: det.w, h: det.h, norm: det.norm.slice() };
+  cu.refCount = usedColours().reduce((n, c) => n + det.counts[c], 0);
+  scan(true);
+  updateCleanPanel();
+  toast(cu.refCount ? `Got it: ${cu.refCount} old mark${cu.refCount === 1 ? '' : 's'} will be ignored.` : 'Got it: only new drawing will count.');
+});
+$('btn-clean-unsnap').addEventListener('click', () => {
+  app.cleanup.ref = null;
+  app.cleanup.refCount = 0;
+  scan(true);
+  updateCleanPanel();
+});
+$('min-area').addEventListener('input', (e) => { app.vision.minArea = +e.target.value; saveSettings(); scan(true); });
+
+// The picture to save: with erased and ignored marks painted out, so the
+// saved level replays clean.
+function cleanedPaper() {
+  const det = app.det;
+  if (!det?.skipped || det.skipped.indexOf(1) < 0) return app.paperCanvas;
+  const c = document.createElement('canvas');
+  c.width = app.paperCanvas.width;
+  c.height = app.paperCanvas.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(app.paperCanvas, 0, 0);
+  const s = det.scale;
+  ctx.fillStyle = `rgb(${det.paper.map((v) => Math.round(v)).join(',')})`;
+  for (let y = 0; y < det.h; y++) for (let x = 0; x < det.w; x++) {
+    if (det.skipped[y * det.w + x]) ctx.fillRect(x * s - s / 2, y * s - s / 2, s * 2, s * 2);
+  }
+  return c;
+}
 
 // ---------------------------------------------------------------- class levels
 
@@ -843,7 +1023,7 @@ $('save-dialog').addEventListener('close', async () => {
   try {
     const level = await Library.saveLevel({
       id: how === 'save' ? app.currentLevelId : null,
-      name, canvas: app.paperCanvas, start: app.start, game: app.gameDef.id,
+      name, canvas: cleanedPaper(), start: app.start, game: app.gameDef.id,
     });
     if (app.currentLevelId) { app.currentLevelId = level.id; app.currentLevelName = level.name; }
     app.levelIds = (await Library.listLevels(app.gameDef.id)).map((l) => l.id);
@@ -1133,6 +1313,7 @@ document.addEventListener('fullscreenchange', () => setTimeout(resizeGame, 50));
 gameCanvas.addEventListener('pointerdown', (e) => {
   if (app.mode !== 'build') return;
   const r = gameCanvas.getBoundingClientRect();
+  if (app.cleaning) { startErase(e); return; }
   if (app.fixing) {
     openFixMenu(((e.clientX - r.left) / r.width) * WORLD_W, ((e.clientY - r.top) / r.height) * WORLD_H, e.clientX, e.clientY);
     return;
@@ -1205,6 +1386,7 @@ function drawScene(now) {
   }
   // 2. The game
   if (app.mode === 'build' && app.det) {
+    drawErased(ctx);
     drawOutlines(ctx, app.det, usedColours());
     app.gameDef.drawBuild(ctx, { det: app.det, start: app.start, now });
   }
@@ -1334,14 +1516,16 @@ $('btn-proj-lineup').addEventListener('click', async () => {
 function drawProjected(ctx, now) {
   const ses = app.mode === 'play' ? app.session : null;
   if (!ses) {
-    // Building: just the edges of the play area, so nothing coloured is
-    // projected onto the drawing while the camera is reading it.
-    ctx.strokeStyle = '#3a3a3a';
-    ctx.lineWidth = 3;
+    // Building: light up the play area so everyone can see how big it is,
+    // with a bright edge. The light is even, so the camera still reads the
+    // drawing fine (nothing coloured is projected onto it).
+    ctx.fillStyle = '#5a5a5a';
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 6;
     ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
-    ctx.strokeStyle = '#bbb';
-    ctx.lineWidth = 5;
-    const k = 46;
+    const k = 70;
+    ctx.lineWidth = 12;
     for (const [x, y, dx, dy] of [[0, 0, 1, 1], [WORLD_W, 0, -1, 1], [WORLD_W, WORLD_H, -1, -1], [0, WORLD_H, 1, -1]]) {
       ctx.beginPath();
       ctx.moveTo(x + dx * k, y);
@@ -1351,6 +1535,10 @@ function drawProjected(ctx, now) {
     }
     return;
   }
+  // Playing: a faint edge, so players can see where the level ends.
+  ctx.strokeStyle = '#444';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
   ses.draw(ctx, { det: app.det, now });
   app.effects.draw(ctx);
   drawHud(ctx, ses.hud());

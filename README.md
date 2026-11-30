@@ -70,7 +70,7 @@ The game is projected onto the whiteboard, right on top of the drawing: the ink 
 3. Choose **Projector mode** and allow the camera. Use **Rotate** and **Flip** so the preview looks the way you see the board. Do this before lining up: changing them afterwards means lining up again.
 4. Press **📽️ Open projector window**. With an extended display, Chrome and Edge ask once for permission to place windows, then put it straight onto the projector screen (the first time, you may need to press the button again after allowing). Otherwise, drag it there. Click the projector window to make it full screen (**F** toggles; double-click to leave).
 5. Press **🎯 Line up** and stand clear. The projector flashes a grid of nine dots, then two of them, and the camera works out exactly where the projected picture lands. It takes a second or two. If something gets in the way (a reflection, someone walking past), it carefully redoes it one dot at a time, which takes about ten seconds. No corner marks are needed.
-6. Press **Start**. While building, the projector shows only the edges of the play area (so it doesn't confuse the camera). Press Play and the character, coins and goal glow are projected onto the board.
+6. Press **Start**. While building, the projector lights up the play area with a bright border, so everyone can see how big the level is (the light is even, so the camera still reads the drawing). With old marks on the board, press **🧽 Clean up → Board is clean now** before anyone draws. Press Play and the character, coins and goal glow are projected onto the board, inside a faint border.
 
 The main screen works as usual for the teacher: the camera view, Fix colours, Save level. Keys pressed with either window in front play the game.
 
@@ -98,6 +98,16 @@ Lighting and marker sets vary, so the camera will sometimes get a colour wrong. 
 3. The level updates straight away. **Undo** reverses the last fix; **Reset all** goes back to the standard colours.
 
 Fixes are colour examples, so one fix covers every mark in that marker, and any colour can be given any job (e.g. purple as bouncy). They're saved on that computer, so you only fix a room's lighting once.
+
+## Cleaning up
+
+Old smudges, stains and whiteboard ghosting are the same colour as real ink, so Fix colours can't remove them. Press **🧽 Clean up** while building:
+
+- **📷 Board is clean now:** press while there's no drawing on the board (old smudges are fine). The camera remembers the board as it is, and from then on only new drawing counts. Press it again whenever the board has been wiped; **Stop** turns it off. Live camera only.
+- **Eraser:** drag over anything picked up by mistake (Small, Medium or Large brush). Erased areas show as a grey wash. **Undo** and **Clear eraser** put things back.
+- **Ignore specks smaller than:** raise it to drop small dots and flecks.
+
+Both belong to the current camera view, so they reset if the corners change or you line up again. Saving a level paints the erased and ignored marks out of the saved picture, so it replays clean.
 
 **Tune** has three sliders as well:
 
