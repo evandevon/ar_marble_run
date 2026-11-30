@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-11-29.1';
+const VERSION = '2026-12-01.1';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -384,7 +384,7 @@ function changeOrientation(change) {
   if (app.source.kind === 'webcam') { app.orient = o; saveSettings(); }
   setCorners([]);            // the old corners no longer line up
   loadSavedCorners();
-  if (app.projMode) projStatus('The camera turned. Press Line up again.', 'warn');
+  if (app.projMode && projector.cal) projStatus('Camera view changed. Press Line up again (it only takes a second).', 'warn');
   resizeSetup();
   updateOrientButtons();
   updateFreezeButtons();
@@ -1258,11 +1258,8 @@ function setProjMode(on) {
   app.projMode = on;
   $('step-projector').hidden = !on;
   $('step-corners').hidden = on;
-  // Lining up works out which way round the camera is, so these aren't needed.
-  $('orient-row').hidden = on;
-  $('orient-hint').hidden = on;
   $('camera-hint').textContent = on
-    ? 'Point the camera at the whiteboard so it sees the whole projected picture. Any angle or way round is fine.'
+    ? 'Point the camera at the whiteboard so it sees the whole projected picture. A slight angle is fine.'
     : 'Point the camera straight down at the paper or whiteboard. Even light, no lamp right above.';
   $('setup-canvas').setAttribute('aria-label', on
     ? 'Camera preview. The blue outline shows the part of the board the game uses.'
