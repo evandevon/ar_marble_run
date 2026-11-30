@@ -49,10 +49,14 @@ export default {
     setFeel(settings.feel);
     const game = new Game(new Level(det, W, H), start, lives);
     game.events.push({ type: 'spawn', x: game.player.x, y: game.player.y });
-    return {
+    // Where the player was before the last step, for smooth drawing between steps.
+    let prev = { x: game.player.x, y: game.player.y };
+    const session = {
       get state() { return game.state; },
       game,
+      drawnX: game.player.x,
       update(input, fx, sfx) {
+        prev = { x: game.player.x, y: game.player.y };
         // A (or up on a keyboard or controller) jumps; B runs. Up on the touch
         // D-pad doesn't jump: thumbs drift upwards while running.
         game.update({
@@ -65,14 +69,24 @@ export default {
         for (const e of game.events) playEvent(e, fx, sfx);
         game.events.length = 0;
       },
-      draw(ctx, view) { drawPlay(ctx, game, view); },
+      draw(ctx, view) {
+        // Draw the player part-way between its last two positions. A big jump
+        // (respawning) isn't smoothed.
+        const p = game.player, a = view.alpha ?? 1;
+        let shown = p;
+        if (a < 1 && Math.hypot(p.x - prev.x, p.y - prev.y) < 40) {
+          shown = Object.assign(Object.create(p), { x: prev.x + (p.x - prev.x) * a, y: prev.y + (p.y - prev.y) * a });
+        }
+        session.drawnX = shown.x;
+        drawPlay(ctx, game, view, shown);
+      },
       hud() { return hudItems(game); },
       // What the zoomed-in view follows.
       focus() {
         const p = game.player;
         return { x: p.x, y: p.y - 24, vx: p.vx, facing: p.facing };
       },
-      restart() { game.restart(); },
+      restart() { game.restart(); prev = { x: game.player.x, y: game.player.y }; },
       endCard() {
         const won = game.state === 'won';
         const stats = [];
@@ -92,5 +106,6 @@ export default {
         };
       },
     };
+    return session;
   },
 };

@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-12-01.2';
+const VERSION = '2026-12-01.3';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -1390,7 +1390,7 @@ function drawScene(now) {
     drawOutlines(ctx, app.det, usedColours());
     app.gameDef.drawBuild(ctx, { det: app.det, start: app.start, now });
   }
-  if (app.mode === 'play' && app.session) app.session.draw(ctx, { det: app.det, now });
+  if (app.mode === 'play' && app.session) app.session.draw(ctx, { det: app.det, now, alpha: between() });
   app.effects.draw(ctx);
   if (zoomed) {
     // Status panel and mini-map stay put on the screen, at a readable size.
@@ -1539,7 +1539,7 @@ function drawProjected(ctx, now) {
   ctx.strokeStyle = '#444';
   ctx.lineWidth = 4;
   ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
-  ses.draw(ctx, { det: app.det, now });
+  ses.draw(ctx, { det: app.det, now, alpha: between() });
   app.effects.draw(ctx);
   drawHud(ctx, ses.hud());
   if (ses.state === 'won' || ses.state === 'over') {
@@ -1560,7 +1560,7 @@ function drawProjected(ctx, now) {
 // The projector window talks to this window through these.
 window.paperArcade = {
   projectorReady(win, canvas) { projector.attach(win, canvas); },
-  tick,
+  tick: projectorFrame,
   keyDown(e) {
     if (e.code === 'KeyF' && !e.repeat) {
       const d = projector.win?.document;
@@ -1576,43 +1576,55 @@ window.addEventListener('pagehide', () => projector.close());
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
 let acc = 0;
-// One step of everything. Runs from this window's animation frames and from the
-// projector window's, so the game keeps going if either one is covered up.
-function tick() {
+// Moves the game on to the present moment, in fixed steps of 1/60 s. Both
+// windows call this before drawing, so the game keeps going if either one is
+// covered up, and each window draws on its own screen's timing.
+function update() {
   const now = performance.now();
-  if (now - last < 4) return;
   const dt = Math.min(100, now - last);
   last = now;
+  if (dt <= 0) return;
+  if (!isActive('play') || !app.source) return;
+  if (app.mode === 'build') scan();
+  const pad = padButtonsPressed(padState);
+  if (pad.start) setMode(app.mode === 'play' ? 'build' : 'play');
+  if (pad.restart) restart();
+  acc += dt;
+  while (acc >= STEP_MS) {
+    acc -= STEP_MS;
+    const inp = input.read();
+    const ses = app.session;
+    if (ses) {
+      const before = ses.state;
+      ses.update(inp, app.effects, app.sfx);
+      const after = ses.state;
+      if (before !== after && (after === 'won' || after === 'over')) setTimeout(() => showEnd(after), after === 'won' ? 900 : 1100);
+      // A (or up) on the end screen = play again
+      if (!$('win').hidden && (inp.aPressed || inp.upPressed)) restart();
+    }
+    app.effects.update();
+    updateCamera();
+  }
+}
+// How far between the last game step and the next one we are (0..1), so
+// moving things can be drawn smoothly whatever the screen's refresh rate.
+const between = () => Math.min(1, acc / STEP_MS);
+
+// This window: the laptop / main screen.
+function frame() {
+  update();
+  const now = performance.now();
   if (app.source?.sizeChanged) cameraTurned();
   if (isActive('setup')) drawSetup();
-  if (isActive('play') && app.source) {
-    if (app.mode === 'build') scan();
-    const pad = padButtonsPressed(padState);
-    if (pad.start) setMode(app.mode === 'play' ? 'build' : 'play');
-    if (pad.restart) restart();
-    acc += dt;
-    while (acc >= STEP_MS) {
-      acc -= STEP_MS;
-      const inp = input.read();
-      const ses = app.session;
-      if (ses) {
-        const before = ses.state;
-        ses.update(inp, app.effects, app.sfx);
-        const after = ses.state;
-        if (before !== after && (after === 'won' || after === 'over')) setTimeout(() => showEnd(after), after === 'won' ? 900 : 1100);
-        // A (or up) on the end screen = play again
-        if (!$('win').hidden && (inp.aPressed || inp.upPressed)) restart();
-      }
-      app.effects.update();
-      updateCamera();
-    }
-    drawScene(now);
-  }
-  if (app.projMode) projector.render((ctx) => drawProjected(ctx, now));
-}
-function frame() {
-  tick();
+  if (isActive('play') && app.source) drawScene(now);
   requestAnimationFrame(frame);
+}
+// The projector window, on the projector's timing.
+function projectorFrame() {
+  if (!app.projMode) return;
+  update();
+  const now = performance.now();
+  projector.render((ctx) => drawProjected(ctx, now));
 }
 requestAnimationFrame(frame);
 updateFixPanel();

@@ -97,7 +97,7 @@ export function drawBuild(ctx, { det, start, now }) {
 }
 
 // Play mode.
-export function drawPlay(ctx, game, { det, now }) {
+export function drawPlay(ctx, game, { det, now }, player = game.player) {
   const pulse = 0.5 + 0.5 * Math.sin(now / 250);
   ctx.save();
   ctx.shadowColor = '#2ecc71';
@@ -109,10 +109,10 @@ export function drawPlay(ctx, game, { det, now }) {
   drawStartFlag(ctx, game.start.x, game.start.y, 0.5);
   for (const c of game.level.coins) {
     if (c.taken) continue;
-    c.spin += 0.06;
-    drawCoin(ctx, c.x, c.y + Math.sin(now / 300 + c.spin) * 2, c.r, c.spin);
+    const spin = c.spin + now * 0.0036;   // by the clock, so it's the same in both windows
+    drawCoin(ctx, c.x, c.y + Math.sin(now / 300 + c.spin) * 2, c.r, spin);
   }
-  if (game.state !== 'dead' && game.state !== 'over') drawStickman(ctx, game.player, game.state, now);
+  if (game.state !== 'dead' && game.state !== 'over') drawStickman(ctx, player, game.state, now);
 }
 
 export function hudItems(game) {
