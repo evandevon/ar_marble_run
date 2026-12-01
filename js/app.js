@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-12-01.3';
+const VERSION = '2026-12-01.4';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -458,8 +458,9 @@ function setupPoint(e) {
   };
 }
 setupCanvas.addEventListener('pointerdown', (e) => {
-  if (!app.source || app.projMode) return;   // projector mode: Line up sets the corners
+  if (!app.source) return;
   const p = setupPoint(e);
+  if (app.projMode) { projectorSetupClick(e, p); return; }
   const hit = app.corners.findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) < 22 * p.scale);
   if (hit >= 0) {
     dragging = hit;
@@ -474,7 +475,10 @@ setupCanvas.addEventListener('pointermove', (e) => {
   app.corners[dragging] = { x: p.x, y: p.y };
 });
 setupCanvas.addEventListener('pointerup', () => {
-  if (dragging >= 0 && app.corners.length === 4) setCorners(app.corners);
+  if (dragging >= 0 && app.corners.length === 4) {
+    if (app.projMode) { setCorners(app.corners, true); useCorners(); }   // keep 1-2-3-4 order
+    else setCorners(app.corners);
+  }
   dragging = -1;
 });
 
@@ -494,7 +498,21 @@ function drawSetup() {
     ctx.stroke();
     if (cs.length === 4) { ctx.fillStyle = 'rgba(25,195,255,0.12)'; ctx.fill(); }
   }
-  const labels = ['TL', 'TR', 'BR', 'BL'];
+  if (app.manualAlign && cs.length < 4) {
+    // Say which corner to click next, on the picture itself.
+    const t = `Click corner ${cs.length + 1} (${MANUAL_STEPS[cs.length]} of the bright frame)`;
+    ctx.save();
+    ctx.font = `bold ${16 * scale}px system-ui, sans-serif`;
+    const tw = ctx.measureText(t).width + 24 * scale;
+    ctx.fillStyle = 'rgba(3,38,54,0.85)';
+    ctx.fillRect((setupCanvas.width - tw) / 2, 10 * scale, tw, 34 * scale);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t, setupCanvas.width / 2, 27 * scale);
+    ctx.restore();
+  }
+  const labels = app.projMode ? ['1', '2', '3', '4'] : ['TL', 'TR', 'BR', 'BL'];
   cs.forEach((c, i) => {
     ctx.beginPath();
     ctx.arc(c.x, c.y, 12 * scale, 0, Math.PI * 2);
@@ -503,7 +521,7 @@ function drawSetup() {
     ctx.lineWidth = 3 * scale;
     ctx.strokeStyle = '#fff';
     ctx.stroke();
-    if (cs.length === 4) {
+    if (cs.length === 4 || app.projMode) {
       ctx.fillStyle = '#032636';
       ctx.font = `bold ${10 * scale}px system-ui`;
       ctx.textAlign = 'center';
@@ -514,7 +532,7 @@ function drawSetup() {
 }
 
 $('btn-play').addEventListener('click', () => {
-  setCorners(app.corners);
+  if (!app.projMode) setCorners(app.corners);   // projector corners are already in order
   saveSetup();
   app.currentLevelId = null;
   updateLevelNav();
@@ -1446,7 +1464,7 @@ function setProjMode(on) {
   $('setup-canvas').setAttribute('aria-label', on
     ? 'Camera preview. The blue outline shows the part of the board the game uses.'
     : 'Camera preview. Click the four corners of the paper.');
-  if (!on) projector.close();
+  if (!on) { projector.close(); app.manualAlign = false; }
   updateFreezeButtons();
   updateProjectorUI();
 }
@@ -1460,7 +1478,9 @@ function updateProjectorUI() {
   if (!app.projMode) return;
   const open = projector.open;
   $('btn-proj-open').textContent = open ? '📽️ Show projector window' : '📽️ Open projector window';
-  $('btn-proj-lineup').disabled = !open || app.source?.kind !== 'webcam' || app.lining;
+  $('btn-proj-lineup').disabled = !open || app.source?.kind !== 'webcam' || app.lining || app.manualAlign;
+  $('btn-proj-manual').disabled = !open || !app.source || app.lining;
+  $('btn-proj-manual').textContent = app.manualAlign ? '✖ Cancel' : '✋ Line up by hand';
   // Tell the teacher once each time something changes that matters.
   const sig = `${open}|${projector.fullscreen}|${projector.stale}`;
   if (sig === lastProjSig) return;
@@ -1496,7 +1516,7 @@ $('btn-proj-open').addEventListener('click', async () => {
 });
 
 $('btn-proj-lineup').addEventListener('click', async () => {
-  if (!projector.open || app.lining) return;
+  if (!projector.open || app.lining || app.manualAlign) return;
   if (app.source?.frozen) { app.source.unfreeze(); updateFreezeButtons(); }
   app.lining = true;
   setCorners([]);
@@ -1511,6 +1531,51 @@ $('btn-proj-lineup').addEventListener('click', async () => {
   updateProjectorUI();
   projStatus(res.msg, res.ok ? 'ok' : 'warn');
 });
+
+// Lining up by hand: the projector shows the level's frame with numbered
+// corners, and the teacher clicks them in the camera picture, in order.
+const MANUAL_STEPS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
+function manualPrompt() {
+  const n = app.corners.length;
+  projStatus(`Click corner ${n + 1} (${MANUAL_STEPS[n]} of the bright frame) in the camera picture.`);
+}
+$('btn-proj-manual').addEventListener('click', () => {
+  if (app.manualAlign) {
+    app.manualAlign = false;
+    projector.hideFrame();
+    setCorners([]);
+    projStatus('Cancelled.');
+    updateProjectorUI();
+    return;
+  }
+  if (!projector.open) return;
+  if (app.source?.frozen) { app.source.unfreeze(); updateFreezeButtons(); }
+  app.manualAlign = true;
+  projector.showFrame();
+  setCorners([]);
+  updateProjectorUI();
+  manualPrompt();
+});
+function projectorSetupClick(e, p) {
+  if (app.manualAlign) {
+    const pts = [...app.corners, { x: p.x, y: p.y }];
+    setCorners(pts, true);
+    if (pts.length < 4) { manualPrompt(); return; }
+    app.manualAlign = false;
+    projector.setManual();
+    useCorners();
+    lastProjSig = '';
+    updateProjectorUI();
+    projStatus('Lined up by hand ✓ Drag a numbered corner to fine-tune: the lit area on the board shows where the level is.', 'ok');
+    return;
+  }
+  // Fine-tune either kind of line-up by dragging a corner.
+  if (app.corners.length !== 4) return;
+  const hit = app.corners.findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) < 22 * p.scale);
+  if (hit < 0) return;
+  dragging = hit;
+  try { setupCanvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+}
 
 // What the projector shows, in level coordinates.
 function drawProjected(ctx, now) {

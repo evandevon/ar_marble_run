@@ -120,11 +120,12 @@ export class Projector {
         found = await this.oneByOne(capture, base, targets, r, progress);
         fit = found.length >= 6 && check(found, base.w);
         if (!fit) {
-          return { ok: false, msg: found.length < 6
+          return { ok: false, msg: (found.length < 6
             ? (found.length
               ? `The camera only saw ${found.length} of the 9 dots. Point it so it sees the whole projected picture, dim the lights a little, and try again.`
               : 'The camera couldn’t see the projected dots. Check the projector window is on the projector and full screen, and that the camera can see the board.')
-            : 'The dots didn’t line up neatly (something moved, or the board isn’t flat). Keep the camera still and try again.' };
+            : 'The dots didn’t line up neatly (something moved, or the board isn’t flat). Keep the camera still and try again.')
+            + ' Or use Line up by hand.' };
         }
       }
       const { H, err } = fit;
@@ -173,6 +174,23 @@ export class Projector {
     return found;
   }
 
+  // ------------------------------------------------------------ by hand
+  // Show the level's frame with numbered corners, for clicking in the camera
+  // picture. Returns the frame (window pixels).
+  showFrame() {
+    if (!this.open) return null;
+    const { w, h } = this.size();
+    this.pattern = { kind: 'frame', rect: Projector.levelRect(w, h, this.worldW, this.worldH) };
+    return this.pattern.rect;
+  }
+  hideFrame() { if (this.pattern?.kind === 'frame') this.pattern = null; }
+  // The corners were clicked by hand.
+  setManual() {
+    const { w, h } = this.size();
+    this.cal = { w, h, rect: Projector.levelRect(w, h, this.worldW, this.worldH), H: null, err: 0, manual: true };
+    this.hideFrame();
+  }
+
   // ------------------------------------------------------------ drawing
   // drawLevel(ctx) draws the game in level coordinates (0..worldW, 0..worldH)
   // onto a black background. Returns false if there's nothing to draw into.
@@ -191,6 +209,10 @@ export class Projector {
     ctx.fillRect(0, 0, w, h);
     const p = this.pattern;
     if (p) {
+      if (p.kind === 'frame') {
+        drawFrame(ctx, p.rect);
+        return true;
+      }
       if (p.kind === 'dots') {
         ctx.fillStyle = '#fff';
         for (const d of p.pts) {
@@ -217,6 +239,38 @@ export class Projector {
     ctx.restore();
     return true;
   }
+}
+
+// The level's area, lit, with big numbered corners to click.
+function drawFrame(ctx, r) {
+  ctx.fillStyle = '#5a5a5a';
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(r.x, r.y, r.w, r.h);
+  const k = Math.min(r.w, r.h) * 0.09;
+  const corners = [[r.x, r.y, 1, 1], [r.x + r.w, r.y, -1, 1], [r.x + r.w, r.y + r.h, -1, -1], [r.x, r.y + r.h, 1, -1]];
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `bold ${k * 0.8}px system-ui, sans-serif`;
+  corners.forEach(([x, y, dx, dy], i) => {
+    // a bright L exactly on the corner
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(x + dx * k, y);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x, y + dy * k);
+    ctx.stroke();
+    // and its number just inside
+    const cx = x + dx * k * 1.1, cy = y + dy * k * 1.1;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, k * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.fillText(String(i + 1), cx, cy + k * 0.04);
+  });
 }
 
 function message(ctx, w, h, lines) {
