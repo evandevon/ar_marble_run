@@ -69,14 +69,15 @@ The game is projected onto the whiteboard, right on top of the drawing: the ink 
 2. Mount the webcam so it sees the whole projected picture. A slight angle is fine.
 3. Choose **Projector mode** and allow the camera. Use **Rotate** and **Flip** so the preview looks the way you see the board. Do this before lining up: changing them afterwards means lining up again.
 4. Press **📽️ Open projector window**. With an extended display, Chrome and Edge ask once for permission to place windows, then put it straight onto the projector screen (the first time, you may need to press the button again after allowing). Otherwise, drag it there. Click the projector window to make it full screen (**F** toggles; double-click to leave).
-5. Press **🎯 Line up** and stand clear. The projector flashes a grid of nine dots, then two of them, and the camera works out exactly where the projected picture lands. It takes a second or two. If something gets in the way (a reflection, someone walking past), it carefully redoes it one dot at a time, which takes about ten seconds. No corner marks are needed.
-   **Dots not working?** (a very bright room, a dim projector, a shiny board.) Press **✋ Line up by hand**. The projector shows a bright frame with corners numbered 1 to 4. Click each numbered corner in the camera picture, in order; the next one to click is shown on the picture.
-   **Fine-tuning:** after either kind of line-up, drag a numbered corner in the camera picture to nudge it. The lit area on the board shows where the level is.
+5. Press **🎯 Line up**. The projector shows a bright frame with corners numbered 1 to 4. Click each numbered corner in the camera picture, in order; the next one to click is shown on the picture. No corner marks are needed on the board.
+   **Fine-tuning:** drag a numbered corner in the camera picture to nudge it. The lit area on the board shows where the level is.
 6. Press **Start**. While building, the projector lights up the play area with a bright border, so everyone can see how big the level is (the light is even, so the camera still reads the drawing). With old marks on the board, press **🧽 Clean up → Board is clean now** before anyone draws. Press Play and the character, coins and goal glow are projected onto the board, inside a faint border.
 
 The main screen works as usual for the teacher: the camera view, Fix colours, Save level. Keys pressed with either window in front play the game.
 
-If the projector window changes size, or the camera or projector is bumped, press **⚙ Setup** and **Line up** again. Line up works best with the room lights a little dimmed.
+If the projector window changes size, or the camera or projector is bumped, press **⚙ Setup** and **Line up** again.
+
+While building, the level follows the board live: draw, wipe and redraw, and the main screen updates as you go. While playing, the level is fixed; press **✎ Build** to pick up changes, then **▶ Play** again.
 
 ## Class levels
 
@@ -139,7 +140,7 @@ The code is split into a shared core and one folder per game:
 | `js/core/vision.js` | Sorts every pixel into a marker colour (adjusting for uneven light), cleans edges, joins gaps |
 | `js/core/colours.js` | The marker colours, clean view and build-mode outlines |
 | `js/core/markers.js` | Finds the level sheet's corner squares |
-| `js/core/projector.js`, `projector.html` | Projector mode: the projector window and the automatic line-up |
+| `js/core/projector.js`, `projector.html` | Projector mode: the projector window and lining it up |
 | `js/core/library.js` | Class levels saved in the browser (IndexedDB), export and import |
 | `js/core/importer.js` | Reads PDFs (pdf.js) and photos, crops and straightens each page |
 | `js/core/input.js`, `touch.js` | Keyboard, game controllers and the on-screen D-pad and A/B buttons, merged into one input |

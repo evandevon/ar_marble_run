@@ -100,36 +100,3 @@ export function invertH(m) {
   const inv = [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d];
   return inv.map((v) => v / det);
 }
-
-// Best fit for four or more point pairs (least squares), so one slightly
-// misplaced point doesn't throw the whole thing off. The points are scaled to
-// a similar size first, which keeps the sums well behaved.
-export function fitHomography(src, dst) {
-  if (src.length < 4) throw new Error('Need at least four points');
-  const norm = (pts) => {
-    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-    const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-    const d = pts.reduce((s, p) => s + Math.hypot(p.x - cx, p.y - cy), 0) / pts.length || 1;
-    const k = Math.SQRT2 / d;
-    return [k, 0, -k * cx, 0, k, -k * cy, 0, 0, 1];
-  };
-  const Ts = norm(src), Td = norm(dst);
-  const ns = src.map((p) => applyHomography(Ts, p.x, p.y));
-  const nd = dst.map((p) => applyHomography(Td, p.x, p.y));
-  const AtA = Array.from({ length: 8 }, () => new Array(8).fill(0));
-  const Atb = new Array(8).fill(0);
-  const add = (row, rhs) => {
-    for (let r = 0; r < 8; r++) {
-      Atb[r] += row[r] * rhs;
-      for (let c = 0; c < 8; c++) AtA[r][c] += row[r] * row[c];
-    }
-  };
-  for (let i = 0; i < ns.length; i++) {
-    const { x, y } = ns[i], { x: u, y: v } = nd[i];
-    add([x, y, 1, 0, 0, 0, -u * x, -u * y], u);
-    add([0, 0, 0, x, y, 1, -v * x, -v * y], v);
-  }
-  const Hn = [...solve(AtA, Atb), 1];
-  const H = mulH(invertH(Td), mulH(Hn, Ts));
-  return H.map((v) => v / H[8]);
-}

@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-12-01.4';
+const VERSION = '2026-12-01.5';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -1478,14 +1478,12 @@ function updateProjectorUI() {
   if (!app.projMode) return;
   const open = projector.open;
   $('btn-proj-open').textContent = open ? '📽️ Show projector window' : '📽️ Open projector window';
-  $('btn-proj-lineup').disabled = !open || app.source?.kind !== 'webcam' || app.lining || app.manualAlign;
-  $('btn-proj-manual').disabled = !open || !app.source || app.lining;
-  $('btn-proj-manual').textContent = app.manualAlign ? '✖ Cancel' : '✋ Line up by hand';
+  $('btn-proj-manual').disabled = !open || !app.source;
+  $('btn-proj-manual').textContent = app.manualAlign ? '✖ Cancel' : '🎯 Line up';
   // Tell the teacher once each time something changes that matters.
   const sig = `${open}|${projector.fullscreen}|${projector.stale}`;
   if (sig === lastProjSig) return;
   lastProjSig = sig;
-  if (app.lining) return;
   if (!open) projStatus(projector.cal ? 'The projector window was closed. Open it again, then Line up.' : '');
   else if (projector.stale) {
     projStatus('The projector window changed size. Press Line up again.', 'warn');
@@ -1513,23 +1511,6 @@ $('btn-proj-open').addEventListener('click', async () => {
   projStatus(r.retry
     ? 'Thanks. Now press Open projector window once more.'
     : 'The browser blocked the projector window. Allow pop-ups for this site, then try again.', 'warn');
-});
-
-$('btn-proj-lineup').addEventListener('click', async () => {
-  if (!projector.open || app.lining || app.manualAlign) return;
-  if (app.source?.frozen) { app.source.unfreeze(); updateFreezeButtons(); }
-  app.lining = true;
-  setCorners([]);
-  updateProjectorUI();
-  const res = await projector.lineUp(() => app.source.capture(), (m) => projStatus(m));
-  app.lining = false;
-  lastProjSig = '';
-  if (res.ok) {
-    setCorners(res.corners, true);
-    useCorners();
-  }
-  updateProjectorUI();
-  projStatus(res.msg, res.ok ? 'ok' : 'warn');
 });
 
 // Lining up by hand: the projector shows the level's frame with numbered
@@ -1566,7 +1547,7 @@ function projectorSetupClick(e, p) {
     useCorners();
     lastProjSig = '';
     updateProjectorUI();
-    projStatus('Lined up by hand ✓ Drag a numbered corner to fine-tune: the lit area on the board shows where the level is.', 'ok');
+    projStatus('Lined up ✓ Drag a numbered corner to fine-tune: the lit area on the board shows where the level is.', 'ok');
     return;
   }
   // Fine-tune either kind of line-up by dragging a corner.
