@@ -107,10 +107,13 @@ Fixes are colour examples, so one fix covers every mark in that marker, and any 
 Old smudges, stains and whiteboard ghosting are the same colour as real ink, so Fix colours can't remove them. Press **🧽 Clean up** while building:
 
 - **📷 Board is clean now:** press while there's no drawing on the board (old smudges are fine). The camera remembers the board as it is, and from then on only new drawing counts. Press it again whenever the board has been wiped; **Stop** turns it off. Live camera only.
-- **Eraser:** drag over anything picked up by mistake (Small, Medium or Large brush). Erased areas show as a grey wash. **Undo** and **Clear eraser** put things back.
+- **Brushes:** drag over anything picked up by mistake (Small, Medium or Large).
+  - **🧹 Ignore** (the default): the marks under the brush are ignored, but new drawing in that spot still counts. Use it for smudges and stray marks; it's the same as "Board is clean now", just where you paint.
+  - **⛔ Block:** leaves the area out completely, even if someone draws there later (shown as a grey wash). Use it for something that keeps getting picked up, like a magnet or a reflection.
+  - **Undo** and **Clear brushes** put things back.
 - **Ignore specks smaller than:** raise it to drop small dots and flecks.
 
-Both belong to the current camera view, so they reset if the corners change or you line up again. Saving a level paints the erased and ignored marks out of the saved picture, so it replays clean.
+All of these belong to the current camera view, so they reset if the corners change or you line up again. Saving a level paints the erased and ignored marks out of the saved picture, so it replays clean.
 
 **Tune** has three sliders as well:
 

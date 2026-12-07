@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-12-01.5';
+const VERSION = '2026-12-07.1';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -746,14 +746,20 @@ $('btn-fix-reset').addEventListener('click', () => {
 
 // ---------------------------------------------------------------- clean up
 // Old smudges and stains, and anything else picked up by mistake:
-//   Board is clean now  remembers the board as it is; marks already there are
-//                       ignored, so only new drawing counts.
-//   Eraser              drag over a mistake to leave that area out.
+//   Board is clean now  remembers how the whole board looks; marks already
+//                       there are ignored, so only new drawing counts.
+//   Ignore brush        the same, just where you paint: the marks under it
+//                       now are ignored, but new drawing there still counts.
+//   Block brush         leaves an area out completely, new drawing included.
 //   Specks              marks smaller than a set size are ignored.
-// Both belong to this camera view: they're dropped when the corners or the
+// All belong to this camera view: they're dropped when the corners or the
 // picture source change. Saving a level paints them out of the saved picture.
-app.cleanup = { source: null, key: '', strokes: [], ref: null, refCount: 0, mask: null, brush: 22 };
+app.cleanup = { source: null, key: '', strokes: [], ref: null, refCount: 0, mask: null, brush: 22, tool: 'ignore' };
 app.cleaning = false;
+const TOOL_HINTS = {
+  ignore: 'Ignores the marks under the brush now. New drawing there still counts.',
+  block: 'Leaves the area out completely, even if someone draws there later.',
+};
 
 function cleanupKey() { return JSON.stringify(app.corners.map((c) => [Math.round(c.x), Math.round(c.y)])); }
 function checkCleanupOwner() {
@@ -779,35 +785,41 @@ function setCleaning(on) {
 function updateCleanPanel() {
   const cu = app.cleanup;
   const live = app.source?.kind === 'webcam';
+  const whole = cu.ref && !cu.ref.has;
   $('btn-clean-snap').disabled = !live;
   $('btn-clean-unsnap').hidden = !cu.ref;
   $('clean-snap-status').textContent = !live
-    ? 'Only for a live camera. For a saved level, use the eraser.'
-    : cu.ref
+    ? 'Only for a live camera. For a saved level, use the brushes.'
+    : whole
       ? `Ignoring ${cu.refCount} old mark${cu.refCount === 1 ? '' : 's'} that were on the board. Press again whenever the board is clean.`
       : 'Press while the board has no drawing on it (old smudges are fine). After that, only new drawing counts.';
   $('btn-erase-undo').disabled = !cu.strokes.length;
   $('btn-erase-clear').disabled = !cu.strokes.length;
+  $('tool-hint').textContent = TOOL_HINTS[cu.tool];
   $('min-area').value = String(app.vision.minArea);
   document.querySelectorAll('#clean-panel [data-brush]').forEach((b) =>
     b.setAttribute('aria-pressed', String(+b.dataset.brush === cu.brush)));
+  document.querySelectorAll('#clean-panel [data-tool]').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.tool === cu.tool)));
 }
 
-// The eraser strokes as a mask at the detector's resolution.
-function rebuildEraseMask() {
-  const cu = app.cleanup;
-  if (!cu.strokes.length) { cu.mask = null; return; }
+// Brush strokes as a mask at the detector's resolution.
+function strokeMask(strokes) {
   const s = app.vision.scale;
   const w = Math.floor(WORLD_W / s), h = Math.floor(WORLD_H / s);
-  const c = rebuildEraseMask.canvas || (rebuildEraseMask.canvas = document.createElement('canvas'));
+  const c = strokeMask.canvas || (strokeMask.canvas = document.createElement('canvas'));
   c.width = w; c.height = h;
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.scale(1 / s, 1 / s);
-  traceStrokes(ctx, cu.strokes, '#fff');
+  traceStrokes(ctx, strokes, '#fff');
   const d = ctx.getImageData(0, 0, w, h).data;
   const mask = new Uint8Array(w * h);
   for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] > 40 ? 1 : 0;
-  cu.mask = mask;
+  return mask;
+}
+function rebuildEraseMask() {
+  const blocks = app.cleanup.strokes.filter((st) => st.tool === 'block');
+  app.cleanup.mask = blocks.length ? strokeMask(blocks) : null;
 }
 function traceStrokes(ctx, strokes, colour) {
   ctx.strokeStyle = ctx.fillStyle = colour;
@@ -825,14 +837,51 @@ function traceStrokes(ctx, strokes, colour) {
     }
   }
 }
-// Erased areas, shown over the level while building.
+// Blocked areas show as a grey wash while building; an ignore stroke shows
+// only while it's being drawn (afterwards the marks under it just disappear).
 function drawErased(ctx) {
-  const strokes = app.eraseStroke ? [...app.cleanup.strokes, app.eraseStroke] : app.cleanup.strokes;
-  if (!strokes.length) return;
+  const blocks = app.cleanup.strokes.filter((st) => st.tool === 'block');
+  const cur = app.eraseStroke;
+  if (!blocks.length && !cur) return;
   ctx.save();
   ctx.globalAlpha = app.cleaning ? 0.45 : 0.2;
-  traceStrokes(ctx, strokes, '#9aa4b8');
+  traceStrokes(ctx, blocks, '#9aa4b8');
+  if (cur) {
+    ctx.globalAlpha = 0.45;
+    traceStrokes(ctx, [cur], cur.tool === 'block' ? '#9aa4b8' : '#7fd1a8');
+  }
   ctx.restore();
+}
+
+// Ignore brush: copy how the board looks now, under the stroke, into the
+// clean-board picture. Keeps what it replaced, for Undo.
+function applyIgnore(st) {
+  const cu = app.cleanup;
+  scan(true);                         // the latest look at the board
+  const det = app.det;
+  const n = det.w * det.h;
+  if (!cu.ref) cu.ref = { w: det.w, h: det.h, norm: new Uint8Array(n * 3), has: new Uint8Array(n) };
+  const ref = cu.ref;
+  const m = strokeMask([st]);
+  const idx = [];
+  for (let i = 0; i < n; i++) if (m[i]) idx.push(i);
+  const old = new Uint8Array(idx.length * 4);
+  idx.forEach((i, k) => {
+    old[k * 4] = ref.norm[i * 3]; old[k * 4 + 1] = ref.norm[i * 3 + 1]; old[k * 4 + 2] = ref.norm[i * 3 + 2];
+    old[k * 4 + 3] = ref.has ? ref.has[i] : 1;
+    ref.norm[i * 3] = det.norm[i * 3]; ref.norm[i * 3 + 1] = det.norm[i * 3 + 1]; ref.norm[i * 3 + 2] = det.norm[i * 3 + 2];
+    if (ref.has) ref.has[i] = 1;
+  });
+  st.undo = { idx, old, ref };
+}
+function undoIgnore(st) {
+  const u = st.undo;
+  if (!u || u.ref !== app.cleanup.ref) return;   // the whole picture was replaced since
+  u.idx.forEach((i, k) => {
+    u.ref.norm[i * 3] = u.old[k * 4]; u.ref.norm[i * 3 + 1] = u.old[k * 4 + 1]; u.ref.norm[i * 3 + 2] = u.old[k * 4 + 2];
+    if (u.ref.has) u.ref.has[i] = u.old[k * 4 + 3];
+  });
+  if (u.ref.has && u.ref.has.indexOf(1) < 0) app.cleanup.ref = null;
 }
 
 function worldPoint(e) {
@@ -842,7 +891,7 @@ function worldPoint(e) {
 function startErase(e) {
   e.preventDefault();
   try { gameCanvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-  app.eraseStroke = { r: app.cleanup.brush, pts: [worldPoint(e)], id: e.pointerId };
+  app.eraseStroke = { tool: app.cleanup.tool, r: app.cleanup.brush, pts: [worldPoint(e)], id: e.pointerId };
 }
 $('game-canvas').addEventListener('pointermove', (e) => {
   const st = app.eraseStroke;
@@ -851,11 +900,13 @@ $('game-canvas').addEventListener('pointermove', (e) => {
   if (Math.hypot(p.x - q.x, p.y - q.y) >= 3) st.pts.push(p);
 });
 const endErase = (e) => {
-  const st = app.eraseStroke;
-  if (!st || e.pointerId !== st.id) return;
+  const cur = app.eraseStroke;
+  if (!cur || e.pointerId !== cur.id) return;
   app.eraseStroke = null;
   checkCleanupOwner();
-  app.cleanup.strokes.push({ r: st.r, pts: st.pts });
+  const st = { tool: cur.tool, r: cur.r, pts: cur.pts };
+  if (st.tool === 'ignore') applyIgnore(st);
+  app.cleanup.strokes.push(st);
   rebuildEraseMask();
   scan(true);
   updateCleanPanel();
@@ -869,24 +920,33 @@ document.querySelectorAll('#clean-panel [data-brush]').forEach((b) => b.addEvent
   app.cleanup.brush = +b.dataset.brush;
   updateCleanPanel();
 }));
+document.querySelectorAll('#clean-panel [data-tool]').forEach((b) => b.addEventListener('click', () => {
+  app.cleanup.tool = b.dataset.tool;
+  updateCleanPanel();
+}));
 $('btn-erase-undo').addEventListener('click', () => {
-  app.cleanup.strokes.pop();
+  const st = app.cleanup.strokes.pop();
+  if (st?.tool === 'ignore') undoIgnore(st);
   rebuildEraseMask();
   scan(true);
   updateCleanPanel();
 });
 $('btn-erase-clear').addEventListener('click', () => {
-  app.cleanup.strokes = [];
+  const cu = app.cleanup;
+  while (cu.strokes.length) { const st = cu.strokes.pop(); if (st.tool === 'ignore') undoIgnore(st); }
   rebuildEraseMask();
   scan(true);
   updateCleanPanel();
-  toast('Eraser cleared');
+  toast('Brushes cleared');
 });
+// The whole board picture replaces any ignore-brush strokes (it covers them).
+const dropIgnoreStrokes = () => { app.cleanup.strokes = app.cleanup.strokes.filter((st) => st.tool !== 'ignore'); };
 $('btn-clean-snap').addEventListener('click', () => {
   if (app.source?.kind !== 'webcam') return;
   checkCleanupOwner();
   const cu = app.cleanup;
   cu.ref = null;
+  dropIgnoreStrokes();
   scan(true);                       // a fresh look without the old reference
   const det = app.det;
   cu.ref = { w: det.w, h: det.h, norm: det.norm.slice() };
@@ -898,6 +958,7 @@ $('btn-clean-snap').addEventListener('click', () => {
 $('btn-clean-unsnap').addEventListener('click', () => {
   app.cleanup.ref = null;
   app.cleanup.refCount = 0;
+  dropIgnoreStrokes();
   scan(true);
   updateCleanPanel();
 });

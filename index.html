@@ -174,20 +174,25 @@
           <p class="small"><b>Old marks on the board</b> (smudges, stains, ghosting)</p>
           <div class="row">
             <button id="btn-clean-snap" class="secondary" title="Remember the board as it is now; only new drawing will count">📷 Board is clean now</button>
-            <button id="btn-clean-unsnap" class="secondary" hidden>Stop</button>
+            <button id="btn-clean-unsnap" class="secondary" hidden>Stop ignoring</button>
           </div>
           <p class="hint small" id="clean-snap-status">Press while the board has no drawing on it (old smudges are fine). After that, only new drawing counts.</p>
         </div>
         <div class="clean-sec">
-          <p class="small"><b>Eraser</b>: drag over anything picked up by mistake.</p>
-          <div class="row" role="group" aria-label="Eraser size">
+          <p class="small"><b>Brushes</b>: drag over the level.</p>
+          <div class="row" role="group" aria-label="Brush">
+            <button class="secondary seg" data-tool="ignore" aria-pressed="true" title="Ignore the marks under the brush; new drawing there still counts">🧹 Ignore</button>
+            <button class="secondary seg" data-tool="block" aria-pressed="false" title="Leave the area out completely">⛔ Block</button>
+          </div>
+          <p class="hint small" id="tool-hint"></p>
+          <div class="row" role="group" aria-label="Brush size">
             <button class="secondary seg" data-brush="10" aria-pressed="false">Small</button>
             <button class="secondary seg" data-brush="22" aria-pressed="true">Medium</button>
             <button class="secondary seg" data-brush="45" aria-pressed="false">Large</button>
           </div>
           <div class="row">
             <button id="btn-erase-undo" class="secondary" disabled>↶ Undo</button>
-            <button id="btn-erase-clear" class="secondary" disabled>Clear eraser</button>
+            <button id="btn-erase-clear" class="secondary" disabled>Clear brushes</button>
           </div>
         </div>
         <div class="clean-sec">

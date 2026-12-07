@@ -20,7 +20,8 @@ export const DEFAULT_VISION = {
   scale: 2,           // detection runs at 1/scale of the world resolution
   samples: [],        // colour fixes from the teacher: [{ type: colour, r, g, b }] (type may be 'ignore')
   erase: null,        // Uint8Array (detection size): areas the teacher rubbed out with the eraser
-  ref: null,          // { w, h, norm } from detectLevel on the clean board: marks already there are ignored
+  ref: null,          // { w, h, norm, has? } how the clean board looked: marks matching it are ignored.
+                      // has (optional) marks which pixels it covers; without it, all of them
   refTolerance: 70,   // how different (sum of R, G, B) a mark must look from the clean board to count
 };
 
@@ -319,6 +320,7 @@ export function detectLevel(img, opts = {}) {
   const m = o.margin;
   const erase = o.erase && o.erase.length === n ? o.erase : null;
   const ref = o.ref && o.ref.w === w && o.ref.h === h ? o.ref.norm : null;
+  const refHas = ref ? o.ref.has || null : null;
   const tol = o.refTolerance;
   const skipped = new Uint8Array(n);   // ink-like pixels left out (erased, or already on the clean board)
   for (let y = 0; y < h; y++) {
@@ -339,7 +341,9 @@ export function detectLevel(img, opts = {}) {
         // camera shifted slightly): an old mark, not new drawing.
         let same = false;
         for (let dy = -1; dy <= 1 && !same; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const j = (i + dy * w + dx) * 3;
+          const k = i + dy * w + dx;
+          if (refHas && !refHas[k]) continue;
+          const j = k * 3;
           if (Math.abs(r - ref[j]) + Math.abs(g - ref[j + 1]) + Math.abs(b - ref[j + 2]) < tol) { same = true; break; }
         }
         if (same) { skipped[i] = 1; continue; }
