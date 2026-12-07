@@ -315,3 +315,9 @@ select { background: var(--bg); border: 1px solid var(--line); border-radius: 8p
   .setup-panel { gap: 10px; }
   .setup-panel .hint:not(.small) { display: none; }
 }
+
+.board-preview { width: 100%; height: auto; border-radius: 8px; background: #000; margin: 4px 0 8px; display: block; }
+.btn-like { display: inline-flex; align-items: center; cursor: pointer; padding: 0.6em 1em; border-radius: 10px; }
+.btn-like:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+#step-board .slider, .clean-panel .slider { justify-content: space-between; margin: 4px 0; }
+.small-btn { padding: 4px 10px; font-size: 0.85em; }

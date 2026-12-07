@@ -69,15 +69,17 @@ The game is projected onto the whiteboard, right on top of the drawing: the ink 
 2. Mount the webcam so it sees the whole projected picture. A slight angle is fine.
 3. Choose **Projector mode** and allow the camera. Use **Rotate** and **Flip** so the preview looks the way you see the board. Do this before lining up: changing them afterwards means lining up again.
 4. Press **📽️ Open projector window**. With an extended display, Chrome and Edge ask once for permission to place windows, then put it straight onto the projector screen (the first time, you may need to press the button again after allowing). Otherwise, drag it there. Click the projector window to make it full screen (**F** toggles; double-click to leave).
-5. Press **🎯 Line up**. The projector shows a bright frame with corners numbered 1 to 4. Click each numbered corner in the camera picture, in order; the next one to click is shown on the picture. No corner marks are needed on the board.
-   **Fine-tuning:** drag a numbered corner in the camera picture to nudge it. The lit area on the board shows where the level is.
-6. Press **Start**. While building, the projector lights up the play area with a bright border, so everyone can see how big the level is (the light is even, so the camera still reads the drawing). With old marks on the board, press **🧽 Clean up → Board is clean now** before anyone draws. Press Play and the character, coins and goal glow are projected onto the board, inside a faint border.
+5. Press **🎯 Line up**. The projector shows a bright frame with corners numbered 1 to 4. Click each numbered corner in the camera picture, in order; the next one to click is shown on the picture. No corner marks are needed on the board. Drag a numbered corner to fine-tune.
+   **Nothing moved since last time?** Press **↺ Use last line-up** instead (it also brings back the clean board).
+6. **Clean board.** Wipe the whiteboard (old smudges and stains are fine). Use **Brightness** and **Contrast** until the marker colours stand out in the preview, then press **📷 Board is clean now**. This picture is the "key": anything that looks the same as it is ignored, so only new drawing counts. It's remembered in this browser with the line-up; **⬇ Save picture** and **⬆ Load picture** keep it as a file (for another computer, or after clearing the browser). Load picture also takes a photo from this camera.
+7. Press **Start**. While building, the projector lights up the play area with a bright border, so everyone can see how big the level is, and the level follows the board live: draw, wipe and redraw. Use **🧽 Clean up → Wipe** for stray marks. Press **▶ Play** and the character, coins and goal glow are projected onto the board, inside a faint border. While playing the level is fixed; press **✎ Build** to pick up changes.
+
+**For a fixed setup** (projector and camera that stay put): next time it's Projector mode → Open projector window → Use last line-up → Start.
 
 The main screen works as usual for the teacher: the camera view, Fix colours, Save level. Keys pressed with either window in front play the game.
 
 If the projector window changes size, or the camera or projector is bumped, press **⚙ Setup** and **Line up** again.
 
-While building, the level follows the board live: draw, wipe and redraw, and the main screen updates as you go. While playing, the level is fixed; press **✎ Build** to pick up changes, then **▶ Play** again.
 
 ## Class levels
 
@@ -106,14 +108,12 @@ Fixes are colour examples, so one fix covers every mark in that marker, and any 
 
 Old smudges, stains and whiteboard ghosting are the same colour as real ink, so Fix colours can't remove them. Press **🧽 Clean up** while building:
 
-- **📷 Board is clean now:** press while there's no drawing on the board (old smudges are fine). The camera remembers the board as it is, and from then on only new drawing counts. Press it again whenever the board has been wiped; **Stop** turns it off. Live camera only.
-- **Brushes:** drag over anything picked up by mistake (Small, Medium or Large).
-  - **🧹 Ignore** (the default): the marks under the brush are ignored, but new drawing in that spot still counts. Use it for smudges and stray marks; it's the same as "Board is clean now", just where you paint.
-  - **⛔ Block:** leaves the area out completely, even if someone draws there later (shown as a grey wash). Use it for something that keeps getting picked up, like a magnet or a reflection.
-  - **Undo** and **Clear brushes** put things back.
+- **📷 Board is clean now:** press while there's no drawing on the board (old smudges are fine). The camera remembers the board as it is (the clean board), and from then on only new drawing counts. Press it again whenever the board has been wiped; **Stop ignoring** turns it off. Live camera only.
+- **🧽 Wipe brush:** drag over anything picked up by mistake (Small, Medium or Large). That spot is treated as bare board, so the mark disappears, but anything drawn there later still counts. **Undo** and **Undo all wipes** put things back. (A new mark drawn exactly on top of a wiped dark smudge may have a small gap where they overlap; the rest counts.)
+- **Camera picture:** Brightness and Contrast, to make marker colours stand out (washed out by the projector, or a dim room). Changing them doesn't bring ignored marks back.
 - **Ignore specks smaller than:** raise it to drop small dots and flecks.
 
-All of these belong to the current camera view, so they reset if the corners change or you line up again. Saving a level paints the erased and ignored marks out of the saved picture, so it replays clean.
+All of these belong to the current camera view, so they reset if the corners change or you line up again. Saving a level paints the ignored marks out of the saved picture, so it replays clean.
 
 **Tune** has three sliders as well:
 

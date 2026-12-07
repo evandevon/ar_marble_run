@@ -93,9 +93,29 @@
         <ol class="hint steps-list">
           <li><button id="btn-proj-open" class="secondary">📽️ Open projector window</button><br>Drag it onto the projector screen and click it to fill the screen.</li>
           <li>Make sure the camera can see the whole projected picture.</li>
-          <li><button id="btn-proj-manual" class="secondary" disabled>🎯 Line up</button><br>The projector shows a bright frame with corners numbered 1 to 4. Click each one in the camera picture, in order.</li>
+          <li><button id="btn-proj-manual" class="secondary" disabled>🎯 Line up</button><br>The projector shows a bright frame with corners numbered 1 to 4. Click each one in the camera picture, in order.
+            <span id="proj-restore-row" hidden><br>Nothing moved since last time? <button id="btn-proj-restore" class="secondary" disabled>↺ Use last line-up</button></span></li>
         </ol>
         <p class="status" id="proj-status" role="status"></p>
+      </div>
+
+      <div class="step" id="step-board" hidden>
+        <h3><span class="num">3</span> Clean board</h3>
+        <p class="hint">Wipe the whiteboard (old smudges are fine). Adjust until the marker colours stand out, then press <b>Board is clean now</b>. Only new drawing will count.</p>
+        <canvas id="board-preview" class="board-preview" width="400" height="283" aria-label="What the game sees on the board"></canvas>
+        <label class="slider small">Brightness <input type="range" class="adj-bright" min="-80" max="80" step="2" value="0"></label>
+        <label class="slider small">Contrast <input type="range" class="adj-contrast" min="0.5" max="2.5" step="0.05" value="1"></label>
+        <div class="row">
+          <button class="secondary adj-reset">Reset</button>
+          <button id="btn-board-snap" class="secondary" disabled>📷 Board is clean now</button>
+          <button id="btn-board-unsnap" class="secondary" hidden>Stop ignoring</button>
+        </div>
+        <p class="hint small" id="board-status"></p>
+        <p class="hint small">For a fixed setup, the clean board is remembered in this browser with the line-up. You can also keep it as a file:</p>
+        <div class="row">
+          <button id="btn-board-download" class="secondary" disabled>⬇ Save picture</button>
+          <label class="secondary btn-like" title="A clean-board picture saved earlier, or a photo from this camera">⬆ Load picture<input type="file" id="board-file" accept="image/*" hidden></label>
+        </div>
       </div>
 
       <div class="step" id="step-corners">
@@ -179,12 +199,7 @@
           <p class="hint small" id="clean-snap-status">Press while the board has no drawing on it (old smudges are fine). After that, only new drawing counts.</p>
         </div>
         <div class="clean-sec">
-          <p class="small"><b>Brushes</b>: drag over the level.</p>
-          <div class="row" role="group" aria-label="Brush">
-            <button class="secondary seg" data-tool="ignore" aria-pressed="true" title="Ignore the marks under the brush; new drawing there still counts">🧹 Ignore</button>
-            <button class="secondary seg" data-tool="block" aria-pressed="false" title="Leave the area out completely">⛔ Block</button>
-          </div>
-          <p class="hint small" id="tool-hint"></p>
+          <p class="small"><b>🧽 Wipe brush</b>: drag over anything picked up by mistake. It's treated as bare board, but new drawing there still counts.</p>
           <div class="row" role="group" aria-label="Brush size">
             <button class="secondary seg" data-brush="10" aria-pressed="false">Small</button>
             <button class="secondary seg" data-brush="22" aria-pressed="true">Medium</button>
@@ -192,8 +207,14 @@
           </div>
           <div class="row">
             <button id="btn-erase-undo" class="secondary" disabled>↶ Undo</button>
-            <button id="btn-erase-clear" class="secondary" disabled>Clear brushes</button>
+            <button id="btn-erase-clear" class="secondary" disabled>Undo all wipes</button>
           </div>
+        </div>
+        <div class="clean-sec">
+          <p class="small"><b>Camera picture</b>: make the marker colours stand out.</p>
+          <label class="slider small">Brightness <input type="range" class="adj-bright" min="-80" max="80" step="2" value="0"></label>
+          <label class="slider small">Contrast <input type="range" class="adj-contrast" min="0.5" max="2.5" step="0.05" value="1"></label>
+          <button class="secondary adj-reset small-btn">Reset</button>
         </div>
         <div class="clean-sec">
           <label class="slider small" title="Marks smaller than this are ignored">Ignore specks smaller than

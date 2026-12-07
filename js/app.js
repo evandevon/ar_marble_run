@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-12-07.1';
+const VERSION = '2026-12-07.2';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -52,7 +52,9 @@ const app = {
   start: { x: 80, y: 560 },
   effects: new Effects(),
   sfx: new Sfx(),
-  paperImg: new ImageData(WORLD_W, WORLD_H),
+  rawImg: new ImageData(WORLD_W, WORLD_H),     // the camera's view of the level area, as it comes
+  paperImg: new ImageData(WORLD_W, WORLD_H),   // ...after brightness and contrast (what's scanned and shown)
+  adjust: { bright: 0, contrast: 1 },
   paperCanvas: Object.assign(document.createElement('canvas'), { width: WORLD_W, height: WORLD_H }),
   cleanCanvas: document.createElement('canvas'),
   lastScan: 0,
@@ -70,6 +72,7 @@ function loadSettings() {
     if (Array.isArray(st.samples)) app.vision.samples = st.samples.map((x) => ({ ...x, type: LEGACY_TYPES[x.type] || x.type }));
     if (st.colourMatch) app.vision.colourMatch = st.colourMatch;
     if (st.minArea) app.vision.minArea = st.minArea;
+    if (st.adjust) app.adjust = { bright: +st.adjust.bright || 0, contrast: +st.adjust.contrast || 1 };
     if (st.gameSettings && typeof st.gameSettings === 'object') app.gameSettings = st.gameSettings;
     else if (st.lives) app.gameSettings = { platformer: { lives: String(st.lives) } };
     if (['auto', 'on', 'off'].includes(st.touchMode)) app.touchMode = st.touchMode;
@@ -79,7 +82,7 @@ function loadSettings() {
 function saveSettings() {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
-      orient: app.orient, samples: app.vision.samples, colourMatch: app.vision.colourMatch, minArea: app.vision.minArea,
+      orient: app.orient, samples: app.vision.samples, colourMatch: app.vision.colourMatch, minArea: app.vision.minArea, adjust: app.adjust,
       gameSettings: app.gameSettings, touchMode: app.touchMode, zoom: app.zoom,
     }));
   } catch { /* storage unavailable */ }
@@ -476,7 +479,7 @@ setupCanvas.addEventListener('pointermove', (e) => {
 });
 setupCanvas.addEventListener('pointerup', () => {
   if (dragging >= 0 && app.corners.length === 4) {
-    if (app.projMode) { setCorners(app.corners, true); useCorners(); }   // keep 1-2-3-4 order
+    if (app.projMode) { setCorners(app.corners, true); useCorners(); rememberProjector(); updateProjectorUI(); }   // keep 1-2-3-4 order
     else setCorners(app.corners);
   }
   dragging = -1;
@@ -569,12 +572,31 @@ function scan(force = false) {
   if (!force && now - app.lastScan < SCAN_INTERVAL_MS) return;
   app.lastScan = now;
   const frame = app.source.capture();
-  warpImage(frame, app.H, WORLD_W, WORLD_H, app.paperImg);
+  warpImage(frame, app.H, WORLD_W, WORLD_H, app.rawImg);
+  // Brightness and contrast are for the live camera; saved levels already have them.
+  if (app.source.kind === 'webcam') adjustImage(app.rawImg, app.paperImg, app.adjust);
+  else app.paperImg.data.set(app.rawImg.data);
   app.paperCtx.putImageData(app.paperImg, 0, 0);
   checkCleanupOwner();
-  app.det = detectLevel(app.paperImg, { ...app.vision, erase: app.cleanup.mask, ref: app.cleanup.ref });
+  app.det = detectLevel(app.paperImg, { ...app.vision, ref: currentRef() });
   buildCleanImage(app.det, app.cleanCanvas, usedColours());
   for (const c of usedColours()) { const el = $('n-' + c); if (el) el.textContent = app.det.counts[c]; }
+}
+
+// Brightness (-80..80) and contrast (0.5..2.5) on a copy of the picture.
+function adjustImage(src, dst, { bright, contrast }) {
+  if (!bright && contrast === 1) { dst.data.set(src.data); return; }
+  const key = bright + '|' + contrast;
+  if (adjustImage.key !== key) {
+    const lut = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) lut[v] = (v - 128) * contrast + 128 + bright;
+    adjustImage.lut = lut;
+    adjustImage.key = key;
+  }
+  const lut = adjustImage.lut, a = src.data, b = dst.data;
+  for (let i = 0; i < a.length; i += 4) {
+    b[i] = lut[a[i]]; b[i + 1] = lut[a[i + 1]]; b[i + 2] = lut[a[i + 2]]; b[i + 3] = 255;
+  }
 }
 
 // ---------------------------------------------------------------- modes
@@ -745,30 +767,58 @@ $('btn-fix-reset').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- clean up
-// Old smudges and stains, and anything else picked up by mistake:
-//   Board is clean now  remembers how the whole board looks; marks already
-//                       there are ignored, so only new drawing counts.
-//   Ignore brush        the same, just where you paint: the marks under it
-//                       now are ignored, but new drawing there still counts.
-//   Block brush         leaves an area out completely, new drawing included.
+// The clean board is the key: a picture of the board with nothing drawn on it
+// (old smudges and stains are fine). Marks that look the same as in that
+// picture are ignored, so only new drawing counts.
+//   Board is clean now  takes the whole picture.
+//   Wipe brush          updates it just where you paint: whatever is there now
+//                       becomes "clean board", but anything drawn there later
+//                       still counts.
 //   Specks              marks smaller than a set size are ignored.
-// All belong to this camera view: they're dropped when the corners or the
-// picture source change. Saving a level paints them out of the saved picture.
-app.cleanup = { source: null, key: '', strokes: [], ref: null, refCount: 0, mask: null, brush: 22, tool: 'ignore' };
+// It belongs to this camera view: it's dropped when the corners or the
+// picture source change. In projector mode it's remembered in the browser with
+// the line-up, and can be saved as a file. Saving a level paints the ignored
+// marks out of the saved picture.
+app.cleanup = { source: null, key: '', strokes: [], slate: null, slateCount: 0, refCache: null, brush: 22 };
 app.cleaning = false;
-const TOOL_HINTS = {
-  ignore: 'Ignores the marks under the brush now. New drawing there still counts.',
-  block: 'Leaves the area out completely, even if someone draws there later.',
-};
 
 function cleanupKey() { return JSON.stringify(app.corners.map((c) => [Math.round(c.x), Math.round(c.y)])); }
 function checkCleanupOwner() {
   const cu = app.cleanup;
   if (cu.source === app.source && cu.key === cleanupKey()) return;
-  const had = cu.strokes.length || cu.ref;
-  Object.assign(cu, { source: app.source, key: cleanupKey(), strokes: [], ref: null, refCount: 0, mask: null });
+  const had = cu.strokes.length || cu.slate;
+  Object.assign(cu, { source: app.source, key: cleanupKey(), strokes: [], slate: null, slateCount: 0, refCache: null });
   if (had) updateCleanPanel();
 }
+// slate: { img: ImageData (level size, before brightness/contrast),
+//          has: Uint8Array at the detector's size, or null for the whole picture,
+//          version }
+function setSlate(img, has = null) {
+  app.cleanup.slate = { img, has, version: (app.cleanup.slate?.version || 0) + 1 };
+  app.cleanup.refCache = null;
+}
+function clearSlate() {
+  app.cleanup.slate = null;
+  app.cleanup.slateCount = 0;
+  app.cleanup.strokes = [];
+  app.cleanup.refCache = null;
+}
+// The clean-board picture, as the detector compares it (same brightness and
+// contrast as the live picture, so changing those doesn't bring stains back).
+function currentRef() {
+  const cu = app.cleanup, sl = cu.slate;
+  if (!sl) return null;
+  const adj = app.source?.kind === 'webcam' ? app.adjust : { bright: 0, contrast: 1 };
+  const key = `${sl.version}|${adj.bright}|${adj.contrast}|${app.vision.scale}`;
+  if (cu.refCache?.key !== key) {
+    const im = new ImageData(WORLD_W, WORLD_H);
+    adjustImage(sl.img, im, adj);
+    const d = detectLevel(im, { ...app.vision, ref: null });
+    cu.refCache = { key, ref: { w: d.w, h: d.h, norm: d.norm, has: sl.has }, counts: d.counts };
+  }
+  return cu.refCache.ref;
+}
+const copyImage = (im) => new ImageData(new Uint8ClampedArray(im.data), im.width, im.height);
 
 function setCleaning(on) {
   app.cleaning = on;
@@ -782,32 +832,36 @@ function setCleaning(on) {
   app.eraseStroke = null;
   updateCleanPanel();
 }
+function slateStatus() {
+  const cu = app.cleanup;
+  if (app.source?.kind !== 'webcam') return 'Only for a live camera. For a saved level, use the wipe brush.';
+  if (cu.slate && !cu.slate.has) {
+    return cu.slateCount
+      ? `Ignoring ${cu.slateCount} old mark${cu.slateCount === 1 ? '' : 's'} that were on the board. Press again whenever the board is clean.`
+      : 'Clean board ✓ Only new drawing counts. Press again whenever the board has been wiped.';
+  }
+  return 'Press while the board has no drawing on it (old smudges are fine). After that, only new drawing counts.';
+}
 function updateCleanPanel() {
   const cu = app.cleanup;
   const live = app.source?.kind === 'webcam';
-  const whole = cu.ref && !cu.ref.has;
-  $('btn-clean-snap').disabled = !live;
-  $('btn-clean-unsnap').hidden = !cu.ref;
-  $('clean-snap-status').textContent = !live
-    ? 'Only for a live camera. For a saved level, use the brushes.'
-    : whole
-      ? `Ignoring ${cu.refCount} old mark${cu.refCount === 1 ? '' : 's'} that were on the board. Press again whenever the board is clean.`
-      : 'Press while the board has no drawing on it (old smudges are fine). After that, only new drawing counts.';
+  for (const id of ['btn-clean-snap', 'btn-board-snap']) $(id).disabled = !live || !app.H;
+  for (const id of ['btn-clean-unsnap', 'btn-board-unsnap']) $(id).hidden = !cu.slate;
+  for (const id of ['clean-snap-status', 'board-status']) $(id).textContent = slateStatus();
+  $('btn-board-download').disabled = !(cu.slate && !cu.slate.has);
   $('btn-erase-undo').disabled = !cu.strokes.length;
   $('btn-erase-clear').disabled = !cu.strokes.length;
-  $('tool-hint').textContent = TOOL_HINTS[cu.tool];
   $('min-area').value = String(app.vision.minArea);
+  document.querySelectorAll('.adj-bright').forEach((el) => { el.value = String(app.adjust.bright); el.disabled = !live; });
+  document.querySelectorAll('.adj-contrast').forEach((el) => { el.value = String(app.adjust.contrast); el.disabled = !live; });
   document.querySelectorAll('#clean-panel [data-brush]').forEach((b) =>
     b.setAttribute('aria-pressed', String(+b.dataset.brush === cu.brush)));
-  document.querySelectorAll('#clean-panel [data-tool]').forEach((b) =>
-    b.setAttribute('aria-pressed', String(b.dataset.tool === cu.tool)));
 }
 
-// Brush strokes as a mask at the detector's resolution.
-function strokeMask(strokes) {
-  const s = app.vision.scale;
+// Brush strokes as a mask: at the detector's size, or at level size (s = 1).
+function strokeMask(strokes, s = app.vision.scale) {
   const w = Math.floor(WORLD_W / s), h = Math.floor(WORLD_H / s);
-  const c = strokeMask.canvas || (strokeMask.canvas = document.createElement('canvas'));
+  const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.scale(1 / s, 1 / s);
@@ -816,10 +870,6 @@ function strokeMask(strokes) {
   const mask = new Uint8Array(w * h);
   for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] > 40 ? 1 : 0;
   return mask;
-}
-function rebuildEraseMask() {
-  const blocks = app.cleanup.strokes.filter((st) => st.tool === 'block');
-  app.cleanup.mask = blocks.length ? strokeMask(blocks) : null;
 }
 function traceStrokes(ctx, strokes, colour) {
   ctx.strokeStyle = ctx.fillStyle = colour;
@@ -837,51 +887,49 @@ function traceStrokes(ctx, strokes, colour) {
     }
   }
 }
-// Blocked areas show as a grey wash while building; an ignore stroke shows
-// only while it's being drawn (afterwards the marks under it just disappear).
+// The wipe stroke being drawn.
 function drawErased(ctx) {
-  const blocks = app.cleanup.strokes.filter((st) => st.tool === 'block');
   const cur = app.eraseStroke;
-  if (!blocks.length && !cur) return;
+  if (!cur) return;
   ctx.save();
-  ctx.globalAlpha = app.cleaning ? 0.45 : 0.2;
-  traceStrokes(ctx, blocks, '#9aa4b8');
-  if (cur) {
-    ctx.globalAlpha = 0.45;
-    traceStrokes(ctx, [cur], cur.tool === 'block' ? '#9aa4b8' : '#7fd1a8');
-  }
+  ctx.globalAlpha = 0.45;
+  traceStrokes(ctx, [cur], '#7fd1a8');
   ctx.restore();
 }
 
-// Ignore brush: copy how the board looks now, under the stroke, into the
-// clean-board picture. Keeps what it replaced, for Undo.
-function applyIgnore(st) {
+// Wipe: copy the board as it is now, under the stroke, into the clean-board
+// picture. Keeps what it replaced, for Undo.
+function applyWipe(st) {
   const cu = app.cleanup;
   scan(true);                         // the latest look at the board
-  const det = app.det;
-  const n = det.w * det.h;
-  if (!cu.ref) cu.ref = { w: det.w, h: det.h, norm: new Uint8Array(n * 3), has: new Uint8Array(n) };
-  const ref = cu.ref;
-  const m = strokeMask([st]);
-  const idx = [];
-  for (let i = 0; i < n; i++) if (m[i]) idx.push(i);
-  const old = new Uint8Array(idx.length * 4);
-  idx.forEach((i, k) => {
-    old[k * 4] = ref.norm[i * 3]; old[k * 4 + 1] = ref.norm[i * 3 + 1]; old[k * 4 + 2] = ref.norm[i * 3 + 2];
-    old[k * 4 + 3] = ref.has ? ref.has[i] : 1;
-    ref.norm[i * 3] = det.norm[i * 3]; ref.norm[i * 3 + 1] = det.norm[i * 3 + 1]; ref.norm[i * 3 + 2] = det.norm[i * 3 + 2];
-    if (ref.has) ref.has[i] = 1;
+  const s = app.vision.scale;
+  const dw = Math.floor(WORLD_W / s), dh = Math.floor(WORLD_H / s);
+  if (!cu.slate) setSlate(copyImage(app.rawImg), new Uint8Array(dw * dh));
+  const sl = cu.slate;
+  const big = strokeMask([st], 1), small = strokeMask([st]);
+  const px = [];
+  for (let i = 0; i < big.length; i++) if (big[i]) px.push(i);
+  const oldPx = new Uint8ClampedArray(px.length * 4);
+  px.forEach((i, k) => {
+    for (let c = 0; c < 4; c++) { oldPx[k * 4 + c] = sl.img.data[i * 4 + c]; sl.img.data[i * 4 + c] = app.rawImg.data[i * 4 + c]; }
   });
-  st.undo = { idx, old, ref };
+  let oldHas = null;
+  if (sl.has) {
+    oldHas = sl.has.slice();
+    for (let i = 0; i < small.length; i++) if (small[i]) sl.has[i] = 1;
+  }
+  st.undo = { slate: sl, px, oldPx, oldHas };
+  sl.version++;
+  cu.refCache = null;
 }
-function undoIgnore(st) {
-  const u = st.undo;
-  if (!u || u.ref !== app.cleanup.ref) return;   // the whole picture was replaced since
-  u.idx.forEach((i, k) => {
-    u.ref.norm[i * 3] = u.old[k * 4]; u.ref.norm[i * 3 + 1] = u.old[k * 4 + 1]; u.ref.norm[i * 3 + 2] = u.old[k * 4 + 2];
-    if (u.ref.has) u.ref.has[i] = u.old[k * 4 + 3];
-  });
-  if (u.ref.has && u.ref.has.indexOf(1) < 0) app.cleanup.ref = null;
+function undoWipe(st) {
+  const u = st.undo, cu = app.cleanup;
+  if (!u || u.slate !== cu.slate) return;   // the whole picture was replaced since
+  u.px.forEach((i, k) => { for (let c = 0; c < 4; c++) u.slate.img.data[i * 4 + c] = u.oldPx[k * 4 + c]; });
+  if (u.oldHas) u.slate.has = u.oldHas;
+  u.slate.version++;
+  cu.refCache = null;
+  if (u.slate.has && u.slate.has.indexOf(1) < 0) clearSlate();
 }
 
 function worldPoint(e) {
@@ -891,7 +939,7 @@ function worldPoint(e) {
 function startErase(e) {
   e.preventDefault();
   try { gameCanvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-  app.eraseStroke = { tool: app.cleanup.tool, r: app.cleanup.brush, pts: [worldPoint(e)], id: e.pointerId };
+  app.eraseStroke = { r: app.cleanup.brush, pts: [worldPoint(e)], id: e.pointerId };
 }
 $('game-canvas').addEventListener('pointermove', (e) => {
   const st = app.eraseStroke;
@@ -904,12 +952,12 @@ const endErase = (e) => {
   if (!cur || e.pointerId !== cur.id) return;
   app.eraseStroke = null;
   checkCleanupOwner();
-  const st = { tool: cur.tool, r: cur.r, pts: cur.pts };
-  if (st.tool === 'ignore') applyIgnore(st);
+  const st = { r: cur.r, pts: cur.pts };
+  applyWipe(st);
   app.cleanup.strokes.push(st);
-  rebuildEraseMask();
   scan(true);
   updateCleanPanel();
+  if (app.cleanup.slate && !app.cleanup.slate.has) rememberProjector();
 };
 $('game-canvas').addEventListener('pointerup', endErase);
 $('game-canvas').addEventListener('pointercancel', endErase);
@@ -920,49 +968,59 @@ document.querySelectorAll('#clean-panel [data-brush]').forEach((b) => b.addEvent
   app.cleanup.brush = +b.dataset.brush;
   updateCleanPanel();
 }));
-document.querySelectorAll('#clean-panel [data-tool]').forEach((b) => b.addEventListener('click', () => {
-  app.cleanup.tool = b.dataset.tool;
-  updateCleanPanel();
-}));
 $('btn-erase-undo').addEventListener('click', () => {
   const st = app.cleanup.strokes.pop();
-  if (st?.tool === 'ignore') undoIgnore(st);
-  rebuildEraseMask();
+  if (st) undoWipe(st);
   scan(true);
   updateCleanPanel();
 });
 $('btn-erase-clear').addEventListener('click', () => {
   const cu = app.cleanup;
-  while (cu.strokes.length) { const st = cu.strokes.pop(); if (st.tool === 'ignore') undoIgnore(st); }
-  rebuildEraseMask();
+  while (cu.strokes.length) undoWipe(cu.strokes.pop());
   scan(true);
   updateCleanPanel();
-  toast('Brushes cleared');
+  toast('Wipes undone');
 });
-// The whole board picture replaces any ignore-brush strokes (it covers them).
-const dropIgnoreStrokes = () => { app.cleanup.strokes = app.cleanup.strokes.filter((st) => st.tool !== 'ignore'); };
-$('btn-clean-snap').addEventListener('click', () => {
-  if (app.source?.kind !== 'webcam') return;
+
+// Board is clean now: the whole picture.
+function snapCleanBoard() {
+  if (app.source?.kind !== 'webcam' || !app.H) return;
   checkCleanupOwner();
+  clearSlate();
+  scan(true);                       // a fresh look, nothing ignored
   const cu = app.cleanup;
-  cu.ref = null;
-  dropIgnoreStrokes();
-  scan(true);                       // a fresh look without the old reference
-  const det = app.det;
-  cu.ref = { w: det.w, h: det.h, norm: det.norm.slice() };
-  cu.refCount = usedColours().reduce((n, c) => n + det.counts[c], 0);
+  cu.slateCount = usedColours().reduce((n, c) => n + app.det.counts[c], 0);
+  setSlate(copyImage(app.rawImg));
   scan(true);
   updateCleanPanel();
-  toast(cu.refCount ? `Got it: ${cu.refCount} old mark${cu.refCount === 1 ? '' : 's'} will be ignored.` : 'Got it: only new drawing will count.');
-});
-$('btn-clean-unsnap').addEventListener('click', () => {
-  app.cleanup.ref = null;
-  app.cleanup.refCount = 0;
-  dropIgnoreStrokes();
+  rememberProjector();
+  toast(cu.slateCount ? `Got it: ${cu.slateCount} old mark${cu.slateCount === 1 ? '' : 's'} will be ignored.` : 'Got it: only new drawing will count.');
+}
+function stopIgnoring() {
+  clearSlate();
   scan(true);
   updateCleanPanel();
-});
+  rememberProjector();
+}
+$('btn-clean-snap').addEventListener('click', snapCleanBoard);
+$('btn-board-snap').addEventListener('click', snapCleanBoard);
+$('btn-clean-unsnap').addEventListener('click', stopIgnoring);
+$('btn-board-unsnap').addEventListener('click', stopIgnoring);
 $('min-area').addEventListener('input', (e) => { app.vision.minArea = +e.target.value; saveSettings(); scan(true); });
+// Brightness and contrast (there's a pair in the Clean up panel and in projector setup).
+document.querySelectorAll('.adj-bright, .adj-contrast').forEach((el) => el.addEventListener('input', () => {
+  if (el.classList.contains('adj-bright')) app.adjust.bright = +el.value;
+  else app.adjust.contrast = +el.value;
+  updateCleanPanel();
+  saveSettings();
+  if (app.H) scan(true);
+}));
+document.querySelectorAll('.adj-reset').forEach((el) => el.addEventListener('click', () => {
+  app.adjust = { bright: 0, contrast: 1 };
+  updateCleanPanel();
+  saveSettings();
+  if (app.H) scan(true);
+}));
 
 // The picture to save: with erased and ignored marks painted out, so the
 // saved level replays clean.
@@ -1518,6 +1576,7 @@ const projector = new Projector({ worldW: WORLD_W, worldH: WORLD_H, onState: upd
 function setProjMode(on) {
   app.projMode = on;
   $('step-projector').hidden = !on;
+  if (!on) $('step-board').hidden = true;
   $('step-corners').hidden = on;
   $('camera-hint').textContent = on
     ? 'Point the camera at the whiteboard so it sees the whole projected picture. A slight angle is fine.'
@@ -1541,6 +1600,15 @@ function updateProjectorUI() {
   $('btn-proj-open').textContent = open ? '📽️ Show projector window' : '📽️ Open projector window';
   $('btn-proj-manual').disabled = !open || !app.source;
   $('btn-proj-manual').textContent = app.manualAlign ? '✖ Cancel' : '🎯 Line up';
+  const saved = loadProjectorSetup();
+  $('proj-restore-row').hidden = !saved;
+  $('btn-proj-restore').disabled = !open || !app.source || app.manualAlign;
+  const boardWas = $('step-board').hidden;
+  $('step-board').hidden = !(app.corners.length === 4 && app.H && !app.manualAlign);
+  if (boardWas && !$('step-board').hidden && isActive('setup')) {
+    setTimeout(() => $('step-board').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  }
+  updateCleanPanel();
   // Tell the teacher once each time something changes that matters.
   const sig = `${open}|${projector.fullscreen}|${projector.stale}`;
   if (sig === lastProjSig) return;
@@ -1606,6 +1674,7 @@ function projectorSetupClick(e, p) {
     app.manualAlign = false;
     projector.setManual();
     useCorners();
+    rememberProjector();
     lastProjSig = '';
     updateProjectorUI();
     projStatus('Lined up ✓ Drag a numbered corner to fine-tune: the lit area on the board shows where the level is.', 'ok');
@@ -1618,6 +1687,132 @@ function projectorSetupClick(e, p) {
   dragging = hit;
   try { setupCanvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
 }
+
+// ---- A fixed setup: remember the line-up and the clean board
+// For a projector and camera that stay put, the line-up and the clean-board
+// picture are kept in this browser, so next time it's "Use last line-up".
+const PROJ_KEY = 'paperArcade.projector';
+function loadProjectorSetup() {
+  try { return JSON.parse(localStorage.getItem(PROJ_KEY) || 'null'); } catch { return null; }
+}
+function imageToDataURL(img, type = 'image/jpeg') {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  c.getContext('2d').putImageData(img, 0, 0);
+  return c.toDataURL(type, 0.92);
+}
+async function dataURLToImage(url) {
+  const im = new Image();
+  im.src = url;
+  await im.decode();
+  const c = document.createElement('canvas');
+  c.width = WORLD_W; c.height = WORLD_H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(im, 0, 0, WORLD_W, WORLD_H);
+  return ctx.getImageData(0, 0, WORLD_W, WORLD_H);
+}
+function rememberProjector() {
+  if (!app.projMode || !projector.cal || app.corners.length !== 4 || app.source?.kind !== 'webcam') return;
+  const sl = app.cleanup.slate;
+  const data = {
+    corners: app.corners.map((c) => ({ x: c.x, y: c.y })),
+    win: { w: projector.cal.w, h: projector.cal.h },
+    cam: { w: app.source.width, h: app.source.height },
+    orient: app.source.orient,
+    slate: sl && !sl.has ? imageToDataURL(sl.img) : null,
+    slateCount: app.cleanup.slateCount,
+    savedAt: Date.now(),
+  };
+  try { localStorage.setItem(PROJ_KEY, JSON.stringify(data)); }
+  catch {
+    // Too big for the browser's storage: keep the line-up without the picture.
+    try { localStorage.setItem(PROJ_KEY, JSON.stringify({ ...data, slate: null })); } catch { /* ignore */ }
+  }
+}
+$('btn-proj-restore').addEventListener('click', async () => {
+  const saved = loadProjectorSetup();
+  if (!saved || !projector.open || !app.source) return;
+  const { w, h } = projector.size();
+  if (Math.abs(w - saved.win.w) > 2 || Math.abs(h - saved.win.h) > 2) {
+    projStatus(`The projector window is a different size from last time (${w}×${h}, was ${saved.win.w}×${saved.win.h}). Make it full screen on the projector, or Line up again.`, 'warn');
+    return;
+  }
+  if (app.source.width !== saved.cam.w || app.source.height !== saved.cam.h) {
+    projStatus('The camera picture is a different size from last time (another camera, or turned). Line up again.', 'warn');
+    return;
+  }
+  setCorners(saved.corners, true);
+  projector.setManual();
+  useCorners();
+  checkCleanupOwner();
+  if (saved.slate) {
+    setSlate(await dataURLToImage(saved.slate));
+    app.cleanup.slateCount = saved.slateCount || 0;
+  }
+  scan(true);
+  lastProjSig = '';
+  updateProjectorUI();
+  const when = new Date(saved.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  projStatus(`Using the line-up from ${when}${saved.slate ? ', with its clean board' : ''} ✓ If the game doesn't sit on the drawing, Line up again.`, 'ok');
+});
+
+// ---- Clean board step: what the game sees, while setting up
+function drawBoardPreview() {
+  const cv = $('board-preview');
+  if ($('step-board').hidden || !app.H) return;
+  if (app.corners.length !== 4) { $('step-board').hidden = true; return; }
+  scan();
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(app.paperCanvas, 0, 0, cv.width, cv.height);
+  if (app.det) {
+    ctx.setTransform(cv.width / WORLD_W, 0, 0, cv.height / WORLD_H, 0, 0);
+    drawOutlines(ctx, app.det, usedColours());
+  }
+}
+$('btn-board-download').addEventListener('click', () => {
+  const sl = app.cleanup.slate;
+  if (!sl || sl.has) return;
+  const a = document.createElement('a');
+  a.href = imageToDataURL(sl.img, 'image/png');
+  a.download = 'clean-board.png';
+  a.click();
+});
+$('board-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file || !app.H) return;
+  try {
+    const im = await loadImageFile(file);
+    let img;
+    if (app.source?.kind === 'webcam' && im.width === app.source.width && im.height === app.source.height) {
+      // A photo from this camera: straighten it the same way as the live picture.
+      const c = document.createElement('canvas');
+      c.width = im.width; c.height = im.height;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(im, 0, 0);
+      img = new ImageData(WORLD_W, WORLD_H);
+      warpImage(ctx.getImageData(0, 0, im.width, im.height), app.H, WORLD_W, WORLD_H, img);
+    } else {
+      const c = document.createElement('canvas');
+      c.width = WORLD_W; c.height = WORLD_H;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(im, 0, 0, WORLD_W, WORLD_H);
+      img = ctx.getImageData(0, 0, WORLD_W, WORLD_H);
+    }
+    checkCleanupOwner();
+    clearSlate();
+    setSlate(img);
+    currentRef();
+    app.cleanup.slateCount = usedColours().reduce((n, c) => n + (app.cleanup.refCache.counts[c] || 0), 0);
+    scan(true);
+    updateCleanPanel();
+    rememberProjector();
+    toast('Clean board loaded ✓');
+  } catch {
+    toast('Couldn’t read that picture.');
+  }
+});
 
 // What the projector shows, in level coordinates.
 function drawProjected(ctx, now) {
@@ -1722,7 +1917,7 @@ function frame() {
   update();
   const now = performance.now();
   if (app.source?.sizeChanged) cameraTurned();
-  if (isActive('setup')) drawSetup();
+  if (isActive('setup')) { drawSetup(); if (app.projMode) drawBoardPreview(); }
   if (isActive('play') && app.source) drawScene(now);
   requestAnimationFrame(frame);
 }
