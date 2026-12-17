@@ -66,9 +66,12 @@
     <aside class="setup-panel">
       <button class="link back" data-goto="start">← Back</button>
       <h2>Set up</h2>
+      <p class="wiz-progress" id="wiz-progress" role="status" hidden></p>
 
       <div class="step" id="step-camera">
-        <h3><span class="num">1</span> Camera</h3>
+        <h3><span class="num">1</span> Camera <span class="badge"></span></h3>
+        <p class="summary"><span class="summary-text"></span> <button class="link change" data-step="cam">Change</button></p>
+        <div class="step-body">
         <label class="field">Camera
           <select id="camera-select"></select>
         </label>
@@ -85,23 +88,53 @@
         </div>
         <p class="hint small" id="rotate-tip" hidden>Tip: turn on your phone's <b>rotation lock</b>, so the screen doesn't spin while the camera points down.</p>
         <p class="status" id="lock-status" role="status"></p>
+        <button id="btn-cam-ok" class="primary wiz-only" disabled>✓ The camera picture looks right</button>
+        </div>
       </div>
 
       <div class="step" id="step-projector" hidden>
-        <h3><span class="num">2</span> Projector</h3>
-        <p class="hint">Point the projector at the whiteboard. Then:</p>
-        <ol class="hint steps-list">
-          <li><button id="btn-proj-open" class="secondary">📽️ Open projector window</button><br>Drag it onto the projector screen and click it to fill the screen.</li>
-          <li>Make sure the camera can see the whole projected picture.</li>
-          <li><button id="btn-proj-manual" class="secondary" disabled>🎯 Line up</button><br>The projector shows a bright frame with corners numbered 1 to 4. Click each one in the camera picture, in order.
-            <span id="proj-restore-row" hidden><br>Nothing moved since last time? <button id="btn-proj-restore" class="secondary" disabled>↺ Use last line-up</button></span></li>
-        </ol>
-        <p class="status" id="proj-status" role="status"></p>
+        <h3><span class="num">2</span> Projector window <span class="badge"></span></h3>
+        <p class="summary"><span class="summary-text"></span> <button class="link change" data-step="win">Change</button></p>
+        <div class="step-body">
+          <p class="hint">The game is shown on the board through a second browser window.</p>
+          <ol class="hint steps-list">
+            <li>Turn on the projector and point it at the whiteboard.</li>
+            <li><button id="btn-proj-open" class="secondary">📽️ Open projector window</button></li>
+            <li>Drag the new window onto the projector screen (it may already be there), then <b>click it</b> to fill the screen.</li>
+          </ol>
+          <ul class="checks" aria-label="Projector window checks">
+            <li id="chk-win-open">Projector window open</li>
+            <li id="chk-win-full">Filling the projector screen</li>
+          </ul>
+          <p class="status" id="pwin-status" role="status"></p>
+          <p class="hint small" id="pwin-anyway-row" hidden>Can't make it full screen? <button id="btn-pwin-ok" class="link">It's on the projector, carry on</button></p>
+        </div>
+      </div>
+
+      <div class="step" id="step-lineup" hidden>
+        <h3><span class="num">3</span> Line up <span class="badge"></span></h3>
+        <p class="summary"><span class="summary-text"></span> <button class="link change" data-step="line">Change</button></p>
+        <div class="step-body">
+          <ol class="hint steps-list">
+            <li>Check the camera can see the whole board where the projector shines.</li>
+            <li><button id="btn-proj-manual" class="secondary" disabled>🎯 Line up</button><br>The projector shows a bright frame with corners numbered 1 to 4. Click each one in the camera picture, in order.</li>
+            <li>Check: the blue outline in the camera picture should sit on the bright frame on the board. If a corner is off, drag it.</li>
+          </ol>
+          <p class="hint small" id="proj-restore-row" hidden>Nothing moved since last time? <button id="btn-proj-restore" class="secondary" disabled>↺ Use last line-up</button></p>
+          <p class="status" id="proj-status" role="status"></p>
+          <button id="btn-line-ok" class="primary" disabled>✓ It lines up</button>
+        </div>
       </div>
 
       <div class="step" id="step-board" hidden>
-        <h3><span class="num">3</span> Clean board</h3>
-        <p class="hint">Wipe the whiteboard (old smudges are fine). Adjust until the marker colours stand out, then press <b>Board is clean now</b>. Only new drawing will count.</p>
+        <h3><span class="num">4</span> Clean board <span class="badge"></span></h3>
+        <p class="summary"><span class="summary-text"></span> <button class="link change" data-step="board">Change</button></p>
+        <div class="step-body">
+        <ol class="hint steps-list">
+          <li>Wipe the whiteboard. Old smudges and stains are fine.</li>
+          <li>If the preview looks washed out or dark, adjust Brightness and Contrast.</li>
+          <li>Stand clear and press <b>📷 Board is clean now</b>. Anything on the board now is ignored; only new drawing counts.</li>
+        </ol>
         <canvas id="board-preview" class="board-preview" width="400" height="283" aria-label="What the game sees on the board"></canvas>
         <label class="slider small">Brightness <input type="range" class="adj-bright" min="-80" max="80" step="2" value="0"></label>
         <label class="slider small">Contrast <input type="range" class="adj-contrast" min="0.5" max="2.5" step="0.05" value="1"></label>
@@ -115,6 +148,8 @@
         <div class="row">
           <button id="btn-board-download" class="secondary" disabled>⬇ Save picture</button>
           <label class="secondary btn-like" title="A clean-board picture saved earlier, or a photo from this camera">⬆ Load picture<input type="file" id="board-file" accept="image/*" hidden></label>
+        </div>
+        <p class="hint small">No old marks on the board? <button id="btn-board-skip" class="link">Skip this step</button></p>
         </div>
       </div>
 

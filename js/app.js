@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-12-07.2';
+const VERSION = '2026-12-18.1';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -389,6 +389,7 @@ function changeOrientation(change) {
   setCorners([]);            // the old corners no longer line up
   loadSavedCorners();
   if (app.projMode && projector.cal) projStatus('Camera view changed. Press Line up again (it only takes a second).', 'warn');
+  if (app.projMode) renderWizard();
   resizeSetup();
   updateOrientButtons();
   updateFreezeButtons();
@@ -414,6 +415,8 @@ function setCorners(pts, keepOrder = false) {
   app.corners = pts.length === 4 && !keepOrder ? orderCorners(pts) : pts;
   $('corner-count').textContent = `${app.corners.length} of 4 corners`;
   $('btn-play').disabled = app.corners.length !== 4;
+  if (app.projMode && app.corners.length < 4 && app.wiz) { app.wiz.line = false; app.wiz.restored = false; }
+  if (app.projMode && app.wiz) renderWizard();
 }
 
 function loadSavedCorners() {
@@ -856,6 +859,7 @@ function updateCleanPanel() {
   document.querySelectorAll('.adj-contrast').forEach((el) => { el.value = String(app.adjust.contrast); el.disabled = !live; });
   document.querySelectorAll('#clean-panel [data-brush]').forEach((b) =>
     b.setAttribute('aria-pressed', String(+b.dataset.brush === cu.brush)));
+  if (app.projMode) renderWizard();
 }
 
 // Brush strokes as a mask: at the detector's size, or at level size (s = 1).
@@ -1572,12 +1576,18 @@ function drawMiniMap(ctx) {
 // shown by the projector, draws only the moving parts on black, so the ink on
 // the board stays the level.
 const projector = new Projector({ worldW: WORLD_W, worldH: WORLD_H, onState: updateProjectorUI });
+projector.wallMessage = () => wizWallMessage();
 
 function setProjMode(on) {
   app.projMode = on;
   $('step-projector').hidden = !on;
-  if (!on) $('step-board').hidden = true;
+  $('step-lineup').hidden = !on;
+  $('step-board').hidden = !on;
   $('step-corners').hidden = on;
+  document.querySelector('.setup-panel').classList.toggle('wiz', on);
+  $('wiz-progress').hidden = !on;
+  if (on) Object.assign(app.wiz, { cam: false, line: false, boardSkipped: false, winAnyway: false, restored: false, open: null, current: null });
+  else for (const id of ['step-camera', 'step-projector', 'step-lineup', 'step-board']) $(id).classList.remove('done', 'current', 'todo');
   $('camera-hint').textContent = on
     ? 'Point the camera at the whiteboard so it sees the whole projected picture. A slight angle is fine.'
     : 'Point the camera straight down at the paper or whiteboard. Even light, no lamp right above.';
@@ -1603,12 +1613,8 @@ function updateProjectorUI() {
   const saved = loadProjectorSetup();
   $('proj-restore-row').hidden = !saved;
   $('btn-proj-restore').disabled = !open || !app.source || app.manualAlign;
-  const boardWas = $('step-board').hidden;
-  $('step-board').hidden = !(app.corners.length === 4 && app.H && !app.manualAlign);
-  if (boardWas && !$('step-board').hidden && isActive('setup')) {
-    setTimeout(() => $('step-board').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  }
   updateCleanPanel();
+  renderWizard();
   // Tell the teacher once each time something changes that matters.
   const sig = `${open}|${projector.fullscreen}|${projector.stale}`;
   if (sig === lastProjSig) return;
@@ -1617,10 +1623,102 @@ function updateProjectorUI() {
   else if (projector.stale) {
     projStatus('The projector window changed size. Press Line up again.', 'warn');
     if (isActive('play')) toast('The projector window changed size. Press ⚙ Setup and Line up again.', 3500);
-  } else if (!projector.cal) projStatus(projector.fullscreen
-    ? 'Projector window is full screen ✓ Now press Line up.'
-    : 'Projector window open. Drag it onto the projector, click it to fill the screen, then press Line up.');
+  }
 }
+
+// ---- Projector setup, one step at a time
+// Camera -> Projector window -> Line up -> Clean board -> Start. Only the step
+// you're on is open; finished ones fold up with a tick and a Change button.
+app.wiz = { cam: false, line: false, boardSkipped: false, winAnyway: false, restored: false, open: null, current: null };
+const WIZ_STEPS = [
+  { key: 'cam', el: 'step-camera', name: 'Camera' },
+  { key: 'win', el: 'step-projector', name: 'Projector window' },
+  { key: 'line', el: 'step-lineup', name: 'Line up' },
+  { key: 'board', el: 'step-board', name: 'Clean board' },
+];
+function wizardDone() {
+  const w = app.wiz;
+  const camOk = app.source?.kind === 'webcam' && w.cam;
+  const winOk = camOk && projector.open && (projector.fullscreen || w.winAnyway);
+  const lined = app.corners.length === 4 && !!app.H && !!projector.cal && !projector.stale && !app.manualAlign;
+  const sl = app.cleanup.slate;
+  const lineOk = winOk && lined && w.line;
+  return { cam: camOk, win: winOk, line: lineOk, board: lineOk && ((sl && !sl.has) || w.boardSkipped) };
+}
+function renderWizard() {
+  if (!app.projMode) return;
+  const done = wizardDone();
+  const idx = (k) => WIZ_STEPS.findIndex((st) => st.key === k);
+  // The first step not done is the one you're on (or an earlier one reopened with Change).
+  let ci = WIZ_STEPS.findIndex((st) => !done[st.key]);
+  if (ci < 0) ci = WIZ_STEPS.length;
+  if (app.wiz.open && idx(app.wiz.open) < ci) ci = idx(app.wiz.open);
+  WIZ_STEPS.forEach((st, i) => {
+    const el = $(st.el);
+    const state = i === ci ? 'current' : i < ci ? 'done' : 'todo';
+    el.classList.toggle('current', state === 'current');
+    el.classList.toggle('done', state === 'done');
+    el.classList.toggle('todo', state === 'todo');
+    el.querySelector('.badge').textContent = state === 'current' ? 'Now' : state === 'done' ? '✓ Done' : 'Next';
+    el.querySelector('.summary-text').textContent = wizSummary(st.key);
+  });
+  // Ticks for the projector window step.
+  $('chk-win-open').classList.toggle('ok', projector.open);
+  $('chk-win-full').classList.toggle('ok', projector.fullscreen);
+  $('pwin-anyway-row').hidden = !projector.open || projector.fullscreen;
+  $('btn-cam-ok').disabled = app.source?.kind !== 'webcam';
+  $('btn-line-ok').disabled = !(app.corners.length === 4 && app.H && projector.cal && !app.manualAlign);
+  $('wiz-progress').innerHTML = ci < WIZ_STEPS.length
+    ? `Step ${ci + 1} of ${WIZ_STEPS.length}: <b>${WIZ_STEPS[ci].name}</b>`
+    : '<b>All set ✓</b> Press Start, then draw on the board.';
+  $('btn-play').textContent = done.board ? 'Start →' : done.line ? 'Start without a clean board →' : 'Start →';
+  $('btn-play').disabled = !done.line;
+  // Bring the step you're on into view when it changes.
+  const key = WIZ_STEPS[ci]?.key || 'start';
+  if (key !== app.wiz.current) {
+    app.wiz.current = key;
+    const el = ci < WIZ_STEPS.length ? $(WIZ_STEPS[ci].el) : $('btn-play');
+    if (isActive('setup')) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+  }
+}
+function wizSummary(key) {
+  if (key === 'cam') {
+    const o = app.source?.orient || {};
+    const bits = [o.rotate ? `turned ${o.rotate}°` : '', o.flipH ? 'mirrored' : '', o.flipV ? 'upside down' : ''].filter(Boolean);
+    const name = $('camera-select').selectedOptions[0]?.textContent || 'Camera';
+    return name + (bits.length ? ` (${bits.join(', ')})` : '');
+  }
+  if (key === 'win') return projector.fullscreen ? 'On the projector, full screen' : 'On the projector';
+  if (key === 'line') return app.wiz.restored ? 'Using last line-up' : 'Lined up';
+  if (key === 'board') {
+    const sl = app.cleanup.slate, n = app.cleanup.slateCount;
+    if (sl && !sl.has) return n ? `Clean board taken (${n} old mark${n === 1 ? '' : 's'} ignored)` : 'Clean board taken';
+    return 'Skipped';
+  }
+  return '';
+}
+// What the projector window says on the wall before lining up.
+function wizWallMessage() {
+  if (!app.projMode || !isActive('setup')) return null;
+  const done = wizardDone();
+  if (!done.cam) return ['Step 1 of 4: Camera', 'Set up the camera on the laptop first.'];
+  if (!done.win) return ['Step 2 of 4: Projector window', 'Click anywhere here to fill the screen.'];
+  if (!projector.cal) return ['Step 3 of 4: Line up', 'Press “Line up” on the laptop.'];
+  return null;
+}
+$('btn-cam-ok').addEventListener('click', () => { app.wiz.cam = true; app.wiz.open = null; renderWizard(); });
+$('btn-pwin-ok').addEventListener('click', () => { app.wiz.winAnyway = true; app.wiz.open = null; renderWizard(); });
+$('btn-line-ok').addEventListener('click', () => { app.wiz.line = true; app.wiz.open = null; renderWizard(); });
+$('btn-board-skip').addEventListener('click', () => { app.wiz.boardSkipped = true; app.wiz.open = null; renderWizard(); });
+document.querySelectorAll('.link.change').forEach((b) => b.addEventListener('click', () => {
+  const key = b.dataset.step;
+  app.wiz.open = key;
+  if (key === 'cam') app.wiz.cam = false;
+  if (key === 'win') app.wiz.winAnyway = false;
+  if (key === 'line') app.wiz.line = false;
+  if (key === 'board') app.wiz.boardSkipped = false;
+  renderWizard();
+}));
 
 $('btn-projector').addEventListener('click', async () => {
   setProjMode(true);
@@ -1661,6 +1759,8 @@ $('btn-proj-manual').addEventListener('click', () => {
   if (!projector.open) return;
   if (app.source?.frozen) { app.source.unfreeze(); updateFreezeButtons(); }
   app.manualAlign = true;
+  app.wiz.line = false;
+  app.wiz.restored = false;
   projector.showFrame();
   setCorners([]);
   updateProjectorUI();
@@ -1753,6 +1853,8 @@ $('btn-proj-restore').addEventListener('click', async () => {
   lastProjSig = '';
   updateProjectorUI();
   const when = new Date(saved.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  app.wiz.restored = true;
+  renderWizard();
   projStatus(`Using the line-up from ${when}${saved.slate ? ', with its clean board' : ''} ✓ If the game doesn't sit on the drawing, Line up again.`, 'ok');
 });
 

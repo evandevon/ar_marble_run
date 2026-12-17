@@ -122,6 +122,11 @@ export class Projector {
       drawFrame(ctx, p.rect);
       return true;
     }
+    const say = this.wallMessage?.();
+    if (say) {
+      message(ctx, w, h, say);
+      return true;
+    }
     if (!this.cal) {
       message(ctx, w, h, ['Projector window', 'Make this window full screen on the projector (click here),', 'then press “Line up” on the main screen.']);
       return true;
