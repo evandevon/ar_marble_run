@@ -198,6 +198,25 @@
       <canvas id="game-canvas" aria-label="Game. In build mode, click to move the start flag."></canvas>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+      <!-- The challenge being played: brief, live checklist, stars to earn -->
+      <aside class="challenge-card" id="challenge-card" hidden aria-live="polite">
+        <button class="cc-close link" id="cc-hide" title="Hide the challenge card" aria-label="Hide the challenge card">–</button>
+        <h3 id="cc-title"></h3>
+        <p class="cc-brief" id="cc-brief"></p>
+        <div class="cc-sec cc-design"><b>Your level needs</b><ul id="cc-design"></ul></div>
+        <div class="cc-sec cc-stars"><b>Stars to earn</b><ul id="cc-play"></ul></div>
+      </aside>
+      <button class="cc-show secondary" id="cc-show" hidden title="Show the challenge card">🎯</button>
+
+      <div class="fix-panel challenge-menu" id="challenge-menu" hidden role="dialog" aria-label="Choose a challenge">
+        <p><b>Challenge.</b> Give the class a brief to design a level for. The checklist updates as they draw, and players earn up to 3 stars.</p>
+        <div class="challenge-list" id="challenge-list"></div>
+        <div class="row end">
+          <a class="secondary btn" id="challenge-print" href="template.html" target="_blank" rel="noopener">🖨 Print sheets</a>
+          <button id="btn-challenge-done" class="primary">Done</button>
+        </div>
+      </div>
+
       <!-- On-screen controls for phones, tablets and touch panels -->
       <div class="touch" id="touch" aria-hidden="true">
         <div class="tzone left" id="tz-left"></div>
@@ -270,6 +289,10 @@
         <div class="win-card" role="dialog" aria-labelledby="win-title">
           <h2 id="win-title">Level complete! 🎉</h2>
           <p class="win-stats" id="win-stats"></p>
+          <div class="win-challenge" id="win-challenge" hidden>
+            <p class="win-stars" id="win-stars" aria-label=""></p>
+            <ul id="win-checks"></ul>
+          </div>
           <div class="row center">
             <button id="btn-again" class="primary">↻ <span id="btn-again-label">Play again</span></button>
             <button id="btn-tobuild" class="secondary">✎ Change the level</button>
@@ -297,6 +320,7 @@
       <div class="tools" id="tools">
       <ul class="legend mini" id="legend-mini" aria-label="What the camera sees"></ul>
 
+      <button id="btn-challenge" class="secondary" aria-pressed="false" title="Choose a challenge for the class">🎯<span id="btn-challenge-lbl"> Challenge</span></button>
       <button id="btn-save" class="secondary" title="Save this level to Class levels">💾 Save</button>
       <button id="btn-levels" class="secondary" title="Class levels">📚<span class="lbl"> Class levels</span></button>
       <button id="btn-fix" class="secondary" aria-pressed="false" title="Click mistakes to correct colours">🎨 Fix colours</button>

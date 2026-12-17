@@ -40,6 +40,22 @@
     .mark.bl { left: -12mm; bottom: -12mm; }
     .hint { position: absolute; left: 0; right: 0; bottom: -9mm; text-align: center; font-size: 2.6mm; color: #9a9a9a; }
 
+    /* Challenge: brief and checklist down the left margin, stars down the right */
+    .ch { position: absolute; top: 35mm; height: 156mm; width: 19mm; font-size: 2.7mm; line-height: 1.25; color: #222; display: none; }
+    .ch.on { display: block; }
+    .ch-left { left: 5mm; }
+    .ch-right { right: 5mm; }
+    .ch .icon { font-size: 7mm; line-height: 1; }
+    .ch .title { font-weight: 700; font-size: 3.4mm; margin: 1mm 0 1.5mm; }
+    .ch .brief { margin: 0 0 3mm; color: #444; }
+    .ch .head { font-weight: 700; margin: 2mm 0 1mm; font-size: 2.8mm; }
+    .ch ul { list-style: none; margin: 0; padding: 0; }
+    .ch li { margin: 0 0 2.2mm; padding-left: 4mm; position: relative; }
+    .ch-left li::before { content: ''; position: absolute; left: 0; top: 0.3mm; width: 2.4mm; height: 2.4mm; border: 0.3mm solid #333; border-radius: 0.4mm; }
+    .ch-right li::before { content: '☆'; position: absolute; left: -0.3mm; top: -0.4mm; font-size: 3.4mm; color: #333; }
+    .screen-note label { display: inline-flex; gap: 8px; align-items: center; margin-top: 8px; }
+    .screen-note select { font: inherit; padding: 0.3em 0.5em; border-radius: 8px; }
+
     @media print {
       html, body { background: #fff; }
       .screen-note { display: none; }
@@ -52,6 +68,8 @@
     <h1>Printable level sheet</h1>
     <p>Print in <b>landscape</b> on A4 or A3 (black and white is fine). Kids draw their level inside the frame.</p>
     <p>The four black squares let the game crop scans, photos and the webcam view automatically, so don't draw on or cover them.</p>
+    <label>Challenge <select id="ch-pick"><option value="">None (free build)</option></select></label>
+    <p id="ch-note" style="display:none">The challenge's brief and checklist are printed down the sides of the sheet.</p>
     <button onclick="window.print()">Print</button>
   </div>
 
@@ -83,6 +101,9 @@
       </div>
     </div>
 
+    <div class="ch ch-left" id="ch-left"></div>
+    <div class="ch ch-right" id="ch-right"></div>
+
     <div class="area">
       <div class="frame"></div>
       <div class="mark tl"></div><div class="mark tr"></div>
@@ -90,5 +111,33 @@
       <div class="hint">Draw inside the frame. Don't draw on the black squares.</div>
     </div>
   </div>
+  <script type="module">
+    import { CHALLENGES } from './js/games/platformer/challenges.js';
+    const pick = document.getElementById('ch-pick');
+    for (const c of CHALLENGES) pick.add(new Option(`${c.icon} ${c.title}`, c.id));
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    function show(id) {
+      const c = CHALLENGES.find((x) => x.id === id);
+      const left = document.getElementById('ch-left'), right = document.getElementById('ch-right');
+      left.replaceChildren(); right.replaceChildren();
+      left.classList.toggle('on', !!c); right.classList.toggle('on', !!c);
+      document.getElementById('ch-note').style.display = c ? '' : 'none';
+      document.title = c ? `Level Sheet · ${c.title}` : 'Level Sheet';
+      if (!c) return;
+      left.append(el('div', 'icon', c.icon), el('div', 'title', c.title), el('p', 'brief', c.brief), el('div', 'head', 'Your level needs'));
+      const need = el('ul'); for (const d of c.design) need.append(el('li', '', d.label)); left.append(need);
+      right.append(el('div', 'head', 'Stars to earn'));
+      const stars = el('ul'); for (const p of c.play) stars.append(el('li', '', p.label)); right.append(stars);
+    }
+    const params = new URLSearchParams(location.search);
+    pick.value = CHALLENGES.some((c) => c.id === params.get('challenge')) ? params.get('challenge') : '';
+    show(pick.value);
+    pick.addEventListener('change', () => {
+      const u = new URL(location.href);
+      if (pick.value) u.searchParams.set('challenge', pick.value); else u.searchParams.delete('challenge');
+      history.replaceState(null, '', u);
+      show(pick.value);
+    });
+  </script>
 </body>
 </html>

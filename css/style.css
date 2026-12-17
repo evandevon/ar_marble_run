@@ -345,3 +345,39 @@ select { background: var(--bg); border: 1px solid var(--line); border-radius: 8p
 .checks li.ok { color: var(--text); }
 .checks li.ok::before { content: '✓'; color: #2ecc71; font-weight: 700; }
 .link.change { font-size: 0.85rem; }
+
+/* Challenges */
+.challenge-card {
+  position: absolute; left: 12px; top: 12px; z-index: 6; width: 260px; max-height: calc(100% - 24px); overflow-y: auto;
+  background: rgba(20, 24, 34, 0.92); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; font-size: 0.9rem;
+  box-shadow: 0 6px 24px #0006;
+}
+.challenge-card h3 { margin: 0 22px 4px 0; font-size: 1.05rem; }
+.challenge-card .cc-brief { margin: 0 0 8px; color: var(--muted); }
+.challenge-card ul { list-style: none; margin: 4px 0 6px; padding: 0; }
+.challenge-card li { padding: 1px 0 1px 22px; position: relative; }
+.cc-design li::before { content: '○'; position: absolute; left: 2px; color: var(--muted); }
+.cc-design li.ok::before { content: '✓'; color: #2ecc71; font-weight: 700; }
+.cc-design li:not(.ok) { color: var(--muted); }
+.cc-stars li::before { content: '☆'; position: absolute; left: 1px; color: #ffd23f; }
+.cc-close { position: absolute; right: 10px; top: 6px; text-decoration: none; font-size: 1.2rem; }
+.cc-show { position: absolute; left: 12px; top: 12px; z-index: 6; padding: 0.4em 0.6em; }
+/* While playing: just the title and the stars, out of the way */
+.challenge-card.playing { width: auto; max-width: 55%; left: auto; right: 12px; top: 8px; padding: 6px 12px; }
+.challenge-card.playing .cc-brief, .challenge-card.playing .cc-design, .challenge-card.playing .cc-stars > b, .challenge-card.playing .cc-close { display: none; }
+.challenge-card.playing h3 { margin: 0; display: inline; font-size: 0.95rem; }
+.challenge-card.playing .cc-stars { display: inline; margin-left: 10px; }
+.challenge-card.playing ul { display: inline; margin: 0; }
+.challenge-card.playing li { display: inline; padding-left: 18px; margin-right: 10px; }
+.challenge-menu { width: 360px; max-height: calc(100% - 32px); overflow-y: auto; }
+.challenge-list { display: grid; gap: 6px; margin: 8px 0; }
+.challenge-list button { text-align: left; display: grid; grid-template-columns: 28px 1fr; gap: 2px 8px; align-items: start; padding: 8px 10px; }
+.challenge-list button .ci { font-size: 1.3rem; grid-row: span 2; }
+.challenge-list button small { color: var(--muted); }
+.challenge-list button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.win-challenge { margin: 4px 0 10px; }
+.win-stars { font-size: 2rem; letter-spacing: 4px; margin: 0; color: #ffd23f; }
+.win-challenge ul { list-style: none; padding: 0; margin: 4px 0 0; text-align: left; display: inline-block; }
+.win-challenge li { padding: 1px 0 1px 22px; position: relative; }
+.win-challenge li::before { content: '✗'; position: absolute; left: 2px; color: #ff6b6b; }
+.win-challenge li.ok::before { content: '★'; color: #ffd23f; }

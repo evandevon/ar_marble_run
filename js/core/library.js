@@ -46,7 +46,7 @@ export function canvasToDataURL(canvas, w, quality = 0.85) {
 }
 
 // Save a flattened paper canvas (world size) as a new level, or update one.
-export async function saveLevel({ id, name, canvas, start, game }) {
+export async function saveLevel({ id, name, canvas, start, game, challenge }) {
   const existing = id ? await getLevel(id) : null;
   const level = {
     id: existing ? existing.id : newId(),
@@ -55,6 +55,7 @@ export async function saveLevel({ id, name, canvas, start, game }) {
     created: existing ? existing.created : Date.now(),
     updated: Date.now(),
     start: start ? { x: Math.round(start.x), y: Math.round(start.y) } : null,
+    challenge: challenge ?? (existing && existing.challenge) ?? '',
     image: canvasToDataURL(canvas),
     thumb: canvasToDataURL(canvas, THUMB_W, 0.75),
   };

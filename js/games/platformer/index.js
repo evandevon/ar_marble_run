@@ -3,6 +3,7 @@ import { Level, Game, setFeel } from './physics.js';
 import { drawBuild, drawPlay, hudItems } from './draw.js';
 import { playEvent } from './fx.js';
 import { makeDemo } from './demo.js';
+import { CHALLENGES, findGoal } from './challenges.js';
 
 export default {
   id: 'platformer',
@@ -23,6 +24,11 @@ export default {
 
   makeDemo,
   drawBuild,
+  challenges: CHALLENGES,
+  // What the challenge checks look at in a drawing.
+  levelFacts(det, start, W, H) {
+    return { det, start, W, H, goal: findGoal(det), count: (c) => det?.counts?.[c] || 0 };
+  },
 
   // A level with no start flag yet: stand on the left-most piece of ground.
   guessStart(det) {
@@ -51,6 +57,7 @@ export default {
     game.events.push({ type: 'spawn', x: game.player.x, y: game.player.y });
     // Where the player was before the last step, for smooth drawing between steps.
     let prev = { x: game.player.x, y: game.player.y };
+    let bounces = 0;   // for challenges
     const session = {
       get state() { return game.state; },
       game,
@@ -66,7 +73,10 @@ export default {
           jumpPressed: input.upKeyPressed || input.aPressed,
           run: input.b,
         });
-        for (const e of game.events) playEvent(e, fx, sfx);
+        for (const e of game.events) {
+          if (e.type === 'bounce') bounces++;
+          playEvent(e, fx, sfx);
+        }
         game.events.length = 0;
       },
       draw(ctx, view) {
@@ -86,7 +96,14 @@ export default {
         const p = game.player;
         return { x: p.x, y: p.y - 24, vx: p.vx, facing: p.facing };
       },
-      restart() { game.restart(); prev = { x: game.player.x, y: game.player.y }; },
+      restart() { game.restart(); prev = { x: game.player.x, y: game.player.y }; bounces = 0; },
+      // How the run went, for challenge stars.
+      runStats() {
+        return {
+          won: game.state === 'won', seconds: game.seconds, deaths: game.deaths,
+          coinsTaken: game.coinsTaken, coinsTotal: game.coinsTotal, bounces,
+        };
+      },
       endCard() {
         const won = game.state === 'won';
         const stats = [];

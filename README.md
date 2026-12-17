@@ -104,6 +104,25 @@ Lighting and marker sets vary, so the camera will sometimes get a colour wrong. 
 
 Fixes are colour examples, so one fix covers every mark in that marker, and any colour can be given any job (e.g. purple as bouncy). They're saved on that computer, so you only fix a room's lighting once.
 
+## Challenges
+
+A challenge is a design brief for the class: "make a level where…". Press **🎯 Challenge** while building and pick one (or **Free build** for no brief).
+
+| Challenge | Your level needs | Stars to earn |
+|---|---|---|
+| 🪙 Coin trail | 3 or more coins · a green goal | reach the goal · collect every coin · don't lose a life |
+| 🟦 Bounce house | 2 or more trampolines · goal in the top half | reach the goal · bounce 3+ times · under 30 s |
+| 🔥 Danger zone | 3 or more danger parts · a green goal | reach the goal · don't lose a life · under 20 s |
+| ⛰️ Sky high | start in the bottom half · goal in the top quarter | reach the goal · don't lose a life · under 25 s |
+| ⚡ Speed run | start on the left · goal on the right | reach the goal · under 10 s · don't lose a life |
+| 🌀 Long way round | goal close to the start · 4+ pieces of ground | reach the goal · take 15 s or more · collect every coin |
+
+- **While building**, a card in the corner shows the brief and ticks off what the level needs as the drawing changes (press **–** to fold it away).
+- **While playing**, a strip along the top shows the three stars to earn, and the projector shows the challenge's name on the board.
+- **At the end**, the card shows the stars earned and which ones were missed.
+- **🖨 Print sheets for this challenge** prints level sheets with the brief and checklist down the sides (or choose a challenge on the sheet page itself).
+- A saved level remembers its challenge.
+
 ## Cleaning up
 
 Old smudges, stains and whiteboard ghosting are the same colour as real ink, so Fix colours can't remove them. Press **🧽 Clean up** while building:

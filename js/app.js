@@ -24,7 +24,7 @@ const SETTINGS_KEY = 'paper-platformer.settings.v1';
 const STEP_MS = 1000 / 60;
 const LAST_GAME_KEY = 'paper-arcade.game';
 
-const VERSION = '2026-12-18.1';
+const VERSION = '2026-12-18.2';
 const $ = (id) => document.getElementById(id);
 document.getElementById('version').textContent = `Version ${VERSION}`;
 
@@ -59,6 +59,7 @@ const app = {
   cleanCanvas: document.createElement('canvas'),
   lastScan: 0,
   projMode: false,        // projector mode: the game is projected onto the board
+  challengeId: '',        // the class challenge (see the game's challenges), '' for free build
 };
 app.paperCtx = app.paperCanvas.getContext('2d');
 
@@ -77,13 +78,14 @@ function loadSettings() {
     else if (st.lives) app.gameSettings = { platformer: { lives: String(st.lives) } };
     if (['auto', 'on', 'off'].includes(st.touchMode)) app.touchMode = st.touchMode;
     if (['auto', 'on', 'off'].includes(st.zoom)) app.zoom = st.zoom;
+    if (typeof st.challenge === 'string') app.challengeId = st.challenge;
   } catch { /* storage unavailable */ }
 }
 function saveSettings() {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
       orient: app.orient, samples: app.vision.samples, colourMatch: app.vision.colourMatch, minArea: app.vision.minArea, adjust: app.adjust,
-      gameSettings: app.gameSettings, touchMode: app.touchMode, zoom: app.zoom,
+      gameSettings: app.gameSettings, touchMode: app.touchMode, zoom: app.zoom, challenge: app.challengeId,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -161,6 +163,7 @@ function chooseGame(id, { remember = true } = {}) {
   $('tb-a-lbl').textContent = g.buttons?.a || '';
   $('tb-b-lbl').textContent = g.buttons?.b || '';
   app.start = { ...g.defaultStart };
+  renderChallengeMenu();
 }
 
 function renderGamePicker() {
@@ -617,7 +620,8 @@ function setMode(mode) {
   input.clear();
   resizeGame();
   app.effects.clear();
-  if (play) { setFixing(false); setCleaning(false); }
+  if (play) { setFixing(false); setCleaning(false); setChallengeMenu(false); }
+  $('btn-challenge').hidden = play || !gameChallenges().length;
   if (play) {
     app.sfx.ensure();
     scan(true);                       // one last look, then freeze the level
@@ -693,6 +697,7 @@ const MAX_SAMPLES = 150;
 function setFixing(on) {
   app.fixing = on;
   if (on && app.cleaning) setCleaning(false);
+  if (on) setChallengeMenu(false);
   if (on && app.mode === 'play') setMode('build');
   $('btn-fix').setAttribute('aria-pressed', String(on));
   $('fix-panel').hidden = !on;
@@ -769,6 +774,103 @@ $('btn-fix-reset').addEventListener('click', () => {
   toast('Back to the standard marker colours');
 });
 
+// ---------------------------------------------------------------- challenges
+// A brief for the class to design a level for (from the game's own list). While
+// building, a card shows the brief and ticks off what the level needs as the
+// drawing changes. While playing, it shows the three stars to earn; the end
+// card says which were earned. Saved levels remember their challenge.
+function gameChallenges() { return app.gameDef?.challenges || []; }
+function currentChallenge() { return gameChallenges().find((c) => c.id === app.challengeId) || null; }
+app.ccHidden = false;
+
+function setChallenge(id) {
+  app.challengeId = id || '';
+  saveSettings();
+  renderChallengeMenu();
+  updateChallengeCard(true);
+}
+function renderChallengeMenu() {
+  const list = $('challenge-list');
+  list.innerHTML = '';
+  const items = [{ id: '', icon: '✏️', title: 'Free build', brief: 'No brief: draw any level you like.' }, ...gameChallenges()];
+  for (const ch of items) {
+    const b = document.createElement('button');
+    b.className = 'secondary';
+    b.setAttribute('aria-pressed', String(ch.id === app.challengeId));
+    b.innerHTML = '<span class="ci"></span><b></b><small></small>';
+    b.querySelector('.ci').textContent = ch.icon;
+    b.querySelector('b').textContent = ch.title;
+    b.querySelector('small').textContent = ch.brief;
+    b.addEventListener('click', () => setChallenge(ch.id));
+    list.append(b);
+  }
+  const ch = currentChallenge();
+  $('btn-challenge-lbl').textContent = ch ? ` ${ch.title}` : ' Challenge';
+  $('btn-challenge').setAttribute('aria-pressed', String(!!ch));
+  $('challenge-print').href = 'template.html' + (ch ? `?challenge=${encodeURIComponent(ch.id)}` : '');
+  $('challenge-print').textContent = ch ? '🖨 Print sheets for this challenge' : '🖨 Print sheets';
+  $('btn-challenge').hidden = app.mode === 'play' || !gameChallenges().length;
+}
+function setChallengeMenu(on) {
+  $('challenge-menu').hidden = !on;
+  if (on) {
+    if (app.fixing) setFixing(false);
+    if (app.cleaning) setCleaning(false);
+    renderChallengeMenu();
+  }
+}
+$('btn-challenge').addEventListener('click', blurAfter(() => setChallengeMenu($('challenge-menu').hidden)));
+$('btn-challenge-done').addEventListener('click', () => setChallengeMenu(false));
+$('cc-hide').addEventListener('click', () => { app.ccHidden = true; updateChallengeCard(true); });
+$('cc-show').addEventListener('click', () => { app.ccHidden = false; updateChallengeCard(true); });
+
+// What the level needs, checked against the current drawing.
+function challengeDesign(ch) {
+  const facts = app.det && app.gameDef.levelFacts ? app.gameDef.levelFacts(app.det, app.start, WORLD_W, WORLD_H) : null;
+  return ch.design.map((d) => ({ label: d.label, ok: !!(facts && d.check(facts)) }));
+}
+let ccSig = '';
+function updateChallengeCard(force = false) {
+  const ch = currentChallenge();
+  const card = $('challenge-card');
+  if (!ch || !isActive('play')) {
+    card.hidden = true;
+    $('cc-show').hidden = true;
+    ccSig = '';
+    return;
+  }
+  const playing = app.mode === 'play';
+  const design = challengeDesign(ch);
+  const sig = [ch.id, playing, app.ccHidden, design.map((d) => (d.ok ? 1 : 0)).join('')].join('|');
+  if (sig === ccSig && !force) return;
+  ccSig = sig;
+  card.hidden = app.ccHidden && !playing;
+  $('cc-show').hidden = !(app.ccHidden && !playing);
+  card.classList.toggle('playing', playing);
+  $('cc-title').textContent = `${ch.icon} ${ch.title}`;
+  $('cc-brief').textContent = ch.brief;
+  const fill = (ul, rows) => {
+    ul.innerHTML = '';
+    for (const r of rows) {
+      const li = document.createElement('li');
+      li.textContent = r.label;
+      if (r.ok) li.classList.add('ok');
+      ul.append(li);
+    }
+  };
+  fill($('cc-design'), design);
+  fill($('cc-play'), ch.play.map((p) => ({ label: p.label })));
+}
+// The stars from a finished run.
+function challengeResult() {
+  const ch = currentChallenge();
+  const ses = app.session;
+  if (!ch || !ses?.runStats) return null;
+  const run = ses.runStats();
+  const checks = ch.play.map((p) => ({ label: p.label, ok: !!p.check(run) }));
+  return { ch, checks, stars: checks.filter((c) => c.ok).length };
+}
+
 // ---------------------------------------------------------------- clean up
 // The clean board is the key: a picture of the board with nothing drawn on it
 // (old smudges and stains are fine). Marks that look the same as in that
@@ -828,6 +930,7 @@ function setCleaning(on) {
   if (on) {
     if (app.mode === 'play') setMode('build');
     if (app.fixing) setFixing(false);
+    setChallengeMenu(false);
   }
   $('btn-clean').setAttribute('aria-pressed', String(on));
   $('clean-panel').hidden = !on;
@@ -1103,6 +1206,7 @@ async function playLevel(id) {
   const paper = [{ x: 0, y: 0 }, { x: WORLD_W, y: 0 }, { x: WORLD_W, y: WORLD_H }, { x: 0, y: WORLD_H }];
   app.H = computeHomography(paper, app.corners);
   app.start = level.start || { ...app.gameDef.defaultStart };
+  if (typeof level.challenge === 'string') { app.challengeId = level.challenge; renderChallengeMenu(); }
   app.currentLevelId = id;
   app.currentLevelName = level.name;
   updateLevelNav();
@@ -1164,7 +1268,7 @@ $('save-dialog').addEventListener('close', async () => {
   try {
     const level = await Library.saveLevel({
       id: how === 'save' ? app.currentLevelId : null,
-      name, canvas: cleanedPaper(), start: app.start, game: app.gameDef.id,
+      name, canvas: cleanedPaper(), start: app.start, game: app.gameDef.id, challenge: app.challengeId,
     });
     if (app.currentLevelId) { app.currentLevelId = level.id; app.currentLevelName = level.name; }
     app.levelIds = (await Library.listLevels(app.gameDef.id)).map((l) => l.id);
@@ -1494,11 +1598,26 @@ function showEnd(kind) {
   $('btn-again-label').textContent = card.retry;
   document.querySelector('.win-card').classList.toggle('over', !card.won);
   $('win-stats').textContent = card.stats;
+  const res = challengeResult();
+  $('win-challenge').hidden = !res;
+  if (res) {
+    $('win-stars').textContent = '★'.repeat(res.stars) + '☆'.repeat(res.checks.length - res.stars);
+    $('win-stars').setAttribute('aria-label', `${res.ch.title}: ${res.stars} of ${res.checks.length} stars`);
+    const ul = $('win-checks');
+    ul.innerHTML = '';
+    for (const c of res.checks) {
+      const li = document.createElement('li');
+      li.textContent = c.label;
+      if (c.ok) li.classList.add('ok');
+      ul.append(li);
+    }
+  }
   $('win').hidden = false;
 }
 
 // ---------------------------------------------------------------- drawing
 function drawScene(now) {
+  updateChallengeCard();
   const ctx = gameCtx;
   const zoomed = app.zoomed && app.mode === 'play' && app.session;
   if (zoomed) {
@@ -1946,6 +2065,17 @@ function drawProjected(ctx, now) {
   ses.draw(ctx, { det: app.det, now, alpha: between() });
   app.effects.draw(ctx);
   drawHud(ctx, ses.hud());
+  const ch = currentChallenge();
+  if (ch) {
+    // The challenge's name along the top of the board.
+    ctx.save();
+    ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillText(`${ch.icon} ${ch.title}`, WORLD_W / 2, 10);
+    ctx.restore();
+  }
   if (ses.state === 'won' || ses.state === 'over') {
     const card = ses.endCard();
     ctx.save();
